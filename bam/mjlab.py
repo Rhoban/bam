@@ -102,6 +102,9 @@ class BamActuatorCfg(ActuatorCfg):
     :param target_names_expr: Tuple of regex patterns to match actuated joint names.
     :param vin: Supply voltage override [V]. ``None`` → uses the value in the JSON.
     :param kp_fw: Firmware P-gain override. ``None`` → uses the value in the JSON.
+    :param profile_acceleration: Acceleration of the firmware profile [rad/s^2], for actuators
+        that model one (see :meth:`bam.feetech.actuator.STS3215Actuator.register_acceleration`).
+        ``None`` → the profile is not modelled.
     :param vin_range: If set, a per-env battery voltage is sampled uniformly from this
         range at startup and held constant across resets. Takes precedence over ``vin``.
     :param vin_drop_resistance_range: If set, a per-env battery + wire resistance [Ohm] is sampled
@@ -139,6 +142,7 @@ class BamActuatorCfg(ActuatorCfg):
     json_path: str | None = None
     vin: float | None = None
     kp_fw: float | None = None
+    profile_acceleration: float | None = None
     vin_range: tuple[float, float] | None = None
     vin_drop_resistance_range: tuple[float, float] | None = None
     vin_min: float | None = None
@@ -218,6 +222,13 @@ class BamActuator(Actuator):
             self._bam_model.actuator.vin = cfg.vin
         if cfg.kp_fw is not None:
             self._bam_model.actuator.kp = cfg.kp_fw
+        if cfg.profile_acceleration is not None:
+            if not hasattr(self._bam_model.actuator, "profile_acceleration"):
+                raise NotImplementedError(
+                    f"{type(self._bam_model.actuator).__name__} does not model "
+                    f"a firmware acceleration profile"
+                )
+            self._bam_model.actuator.profile_acceleration = cfg.profile_acceleration
 
         if not isinstance(self._bam_model.actuator, DCMotorActuator):
             raise NotImplementedError(
@@ -933,6 +944,11 @@ class Simulator:
                 vk = torch.as_tensor(log_speed[k], dtype=f32, device=dev).unsqueeze(1)
                 entity.write_joint_state_to_sim(pk, vk)
                 sim.forward()
+                # The joints were teleported: the state of a firmware profile
+                # has to follow, as in the reference simulator
+                act = bam_act._bam_model.actuator
+                if getattr(act, "profile_acceleration", None) is not None:
+                    bam_act._bam_model.reset()
 
             positions[k] = entity.data.joint_pos[:, 0].detach().cpu().numpy()
             velocities[k] = entity.data.joint_vel[:, 0].detach().cpu().numpy()
@@ -1068,3 +1084,34 @@ class Simulator:
             device=dev,
         )
         bam_act.vin_tensor[:] = vin
+
+        # Firmware acceleration profile, per-env, for the actuators that model one
+        # and the logs that provide it (0 → profile disabled for that env). As in
+        # the actuator's load_log, a log without the registers uses the default.
+        act = bam_act._bam_model.actuator
+        if hasattr(act, "register_acceleration"):
+            default = act.default_profile_acceleration
+            has_registers = [
+                "acceleration" in log and "maximum_acceleration" in log for log in logs
+            ]
+            if any(has_registers) or default is not None:
+                act.profile_acceleration = torch.as_tensor(
+                    [
+                        [
+                            (
+                                float(
+                                    act.register_acceleration(
+                                        log["acceleration"],
+                                        log["maximum_acceleration"],
+                                        log.get("acceleration_multiplier", 1),
+                                    )
+                                )
+                                if has
+                                else float(default or 0.0)
+                            )
+                        ]
+                        for log, has in zip(logs, has_registers)
+                    ],
+                    dtype=f32,
+                    device=dev,
+                )

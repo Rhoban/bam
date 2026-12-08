@@ -160,6 +160,14 @@ Each recording produces one JSON file:
 Entries are logged at the firmware's native rate, which is not necessarily
 constant. The processing step resamples them to a fixed timestep.
 
+For the Feetech STS3215, the registers of the firmware acceleration profile
+can be added to a log: ``"acceleration"`` (address 41),
+``"maximum_acceleration"`` (address 85) and optionally
+``"acceleration_multiplier"`` (address 86), with the values in effect during
+the recording. When the first two are present the profile is simulated with
+these values (see :ref:`sts3215-acceleration-profile`); without them it is not
+modelled. Either all the logs of a directory should provide them, or none.
+
 Checking jitter
 ---------------
 

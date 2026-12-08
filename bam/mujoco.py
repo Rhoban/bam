@@ -145,6 +145,11 @@ class MujocoController:
         # the firmware current limiter is applied here as a duty-cycle constraint)
         dt = self.mujoco_data.time - self.last_ts
         self.last_ts = self.mujoco_data.time
+        if dt <= 0.0 and getattr(act, "profile_acceleration", None) is not None:
+            # First update (or first one after a reset): no time has elapsed yet,
+            # but a firmware profile has to advance over the step about to be
+            # taken, as it does in the reference simulator
+            dt = self.mujoco_model.opt.timestep
         # A stateful control law keeps its state on the actuator, which is shared
         # with any other controller using the same Model: swap in our own state
         # around the call.
@@ -249,9 +254,7 @@ class Simulator:
                 "length": testbench.length,
             }
         )
-        return pendulum.build_spec(
-            self.actuator, q_offset=self.model.q_offset.value
-        )
+        return pendulum.build_spec(self.actuator, q_offset=self.model.q_offset.value)
 
     def reset(self, q: float = 0.0, dq: float = 0.0):
         """(Re)build the environments and reset them to a given state.
