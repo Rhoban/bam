@@ -94,7 +94,10 @@ that motor.
       - Feetech STS3215 servo-actuator (12V version)
         (`Parameters <https://github.com/Rhoban/bam/tree/main/bam/params/feetech_sts3215_12V>`__,
         `model <https://github.com/Rhoban/bam/blob/main/bam/feetech/actuator.py>`__,
-        `raw data <https://github.com/T-K-233/bam/releases/download/sts3215-12v-bam-data-v1/feetech_sts3215_12V_raw.zip>`__)
+        `raw data <https://github.com/T-K-233/bam/releases/download/sts3215-12v-bam-data-v1/feetech_sts3215_12V_raw.zip>`__).
+        Identified with the firmware acceleration profile disabled (register 85,
+        then register 41, set to 0 after each power-up). Some software, such as
+        LeRobot, enables it by default, which this model does not account for.
       - .. raw:: html
 
            <a class="sd-btn sd-btn-outline-primary motor-btn" href="mujoco_cpu.html?motor=feetech_sts3215_12V">Use in MuJoCo</a>
