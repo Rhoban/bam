@@ -963,11 +963,10 @@ class Simulator:
                 vk = torch.as_tensor(log_speed[k], dtype=f32, device=dev).unsqueeze(1)
                 entity.write_joint_state_to_sim(pk, vk)
                 sim.forward()
-                # The joints were teleported: the state of a firmware profile
-                # has to follow, as in the reference simulator
-                act = bam_act._bam_model.actuator
-                if getattr(act, "profile_acceleration", None) is not None:
-                    bam_act._bam_model.reset()
+                # The joints were teleported: the state of a stateful control law
+                # (the STS3215 firmware target) has to follow, as in the reference
+                # simulator
+                bam_act._bam_model.reset()
 
             positions[k] = entity.data.joint_pos[:, 0].detach().cpu().numpy()
             velocities[k] = entity.data.joint_vel[:, 0].detach().cpu().numpy()
