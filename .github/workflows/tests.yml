@@ -1,0 +1,89 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    name: Tests (CPU)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.12"
+
+      - name: Install BAM and the test dependencies
+        run: |
+          uv venv
+          uv pip install -e ".[mujoco]" pytest optuna cmaes wandb matplotlib
+          # CPU build of torch, for the tests of the torch backend used by mjlab
+          uv pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Run the tests
+        run: uv run --no-sync pytest -v tests
+
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.12"
+
+      - name: Build the sdist and the wheel
+        run: uv build
+
+      - name: Check the parameter files are in the wheel
+        run: |
+          expected=$(find bam/params -name "*.json" | wc -l)
+          found=$(unzip -l dist/*.whl | grep -c "bam/params/.*\.json")
+          echo "$found of $expected parameter files in the wheel"
+          test "$found" -eq "$expected"
+
+      - name: Install the wheel without extras and load a model
+        run: |
+          uv venv /tmp/wheel-venv
+          VIRTUAL_ENV=/tmp/wheel-venv uv pip install dist/*.whl
+          cd /tmp
+          /tmp/wheel-venv/bin/python -c "
+          from bam.model import load_model
+          from bam import simulate
+          model = load_model(motor_name='xl330', model='m6')
+          print('Loaded', model.actuator_name, model.name)
+          "
+
+  docs:
+    name: Documentation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.12"
+
+      - name: Build the documentation
+        run: |
+          uv venv
+          uv pip install -r docs/requirements.txt
+          uv run --no-sync sphinx-build -b html docs docs/_build/html
+
+  lint:
+    name: Syntax check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10
+
+      # Only errors that break the code (syntax errors, undefined names), on
+      # every file, including the hardware scripts that the tests cannot run
+      - name: Check for syntax errors and undefined names
+        run: uvx ruff check --select E9,F63,F7,F82 bam tests

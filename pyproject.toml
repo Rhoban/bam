@@ -61,6 +61,9 @@ include = ["bam*"]
 [tool.setuptools.package-data]
 bam = ["params/**/*.json"]
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
 [tool.ruff]
 line-length = 88
 target-version = "py312"

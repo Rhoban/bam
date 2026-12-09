@@ -71,3 +71,21 @@ and place your parameter files under:
 
 Include a short description of the motor and the identification conditions in
 the pull request body.
+
+Running the tests
+-----------------
+
+The test suite runs on every pull request. To run it locally:
+
+.. code-block:: bash
+
+   uv venv
+   uv pip install -e ".[mujoco]" pytest optuna cmaes wandb matplotlib
+   uv run --no-sync pytest tests
+
+When you add an actuator folder under ``bam/params/``, also add a pendulum
+setup for it in ``SETUPS`` in ``tests/conftest.py`` and regenerate the golden
+rollouts with ``uv run --no-sync python tests/make_golden.py``. The golden
+rollouts record how every bundled model behaves in simulation, so that a change
+of behaviour is always visible: regenerate them only for a change you intend,
+and say so in the pull request.
