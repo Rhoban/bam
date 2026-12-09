@@ -21,7 +21,7 @@ Or, with `uv <https://docs.astral.sh/uv/>`_:
 
    uv add "better-actuator-models[mjlab]"
 
-BAM is compatible with mjlab 1.3.
+BAM is compatible with mjlab 1.6.
 
 Registering the BAM init event
 ------------------------------
