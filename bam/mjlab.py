@@ -1028,11 +1028,18 @@ class Simulator:
         )
         scene.initialize(sim.mj_model, sim.model, sim.data)
         # BamActuator writes per-env friction; those fields must be per-world.
+        # The pendulum inertial is per-env too, and so are the constants that
+        # recompute_constants derives from it: if they were not expanded, every
+        # world would write its own value to a single shared slot, and the
+        # constraint solver of every env would use whichever came last.
         sim.expand_model_fields(
             (
                 "body_mass",
                 "body_ipos",
                 "body_inertia",
+                "body_subtreemass",
+                "body_invweight0",
+                "dof_invweight0",
                 "dof_frictionloss",
                 "dof_damping",
             )
