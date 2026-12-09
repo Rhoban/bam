@@ -90,8 +90,8 @@ class DynamixelActuatorV1:
         )
 
     def set_goal_position(self, position: float):
-        # Position is a 12-bit value
-        position = int(4096 * (position / (2 * np.pi) + 0.5))
+        # Position is a 12-bit value (rounded to the nearest step)
+        position = int(np.clip(round(4096 * (position / (2 * np.pi) + 0.5)), 0, 4095))
 
         # Set goal position
         self.packetHandler.write2ByteTxOnly(
@@ -108,15 +108,16 @@ class DynamixelActuatorV1:
         position = (data[1] << 8) | data[0]
         position = 2 * np.pi * ((position / 4096) - 0.5)
 
-        # Speed is a 10-bit value, units are 0.11 rpm per step
+        # Speed is a 10-bit value, units are 0.11 rpm per step, and bit 10 is the
+        # direction (1024 to 2047 are clockwise)
         speed = (data[3] << 8) | data[2]
-        if speed > 1024:
+        if speed >= 1024:
             speed = -(speed - 1024)
         speed = speed * 0.11 * 2 * np.pi / 60.0
 
         # Applied "load"
         load = (data[5] << 8) | data[4]
-        if load > 1024:
+        if load >= 1024:
             load = -(load - 1024)
 
         # Voltage is a byte value, units are 0.1 V
@@ -169,7 +170,7 @@ class DynamixelXL320:
     @staticmethod
     def _rad_to_raw(position: float) -> int:
         """Convert radians to XL-320 raw position (0–1023, centre = 0 rad)."""
-        raw = int(
+        raw = round(
             position * (XL320_RESOLUTION / (XL320_RANGE_DEG * np.pi / 180.0))
             + XL320_CENTER
         )
