@@ -186,6 +186,16 @@ oppose each other:
    \qquad \text{when } \operatorname{sign}(\tau_m) \neq \operatorname{sign}(\tau_e),
    \text{ and } Q = 0 \text{ otherwise.}
 
+.. note::
+
+   The paper (Eq. 10 of arXiv 2410.08650) selects :math:`Q` on the magnitudes
+   only, and applies it whatever the signs of :math:`\tau_m` and
+   :math:`\tau_e`. BAM only applies it when they oppose each other (with
+   :math:`\tau_e` the external torque, e.g. :math:`-mgl\sin\theta` for the
+   pendulum), and :math:`Q = 0` when their magnitudes are equal, a case the
+   paper leaves undefined. The bundled :math:`\mathcal{M}_6` parameters were
+   identified with this implementation.
+
 This is useful for actuators where harmonic-drive-like effects create nonlinear
 load-friction coupling.
 It extends the directional model with a quadratic load term.
