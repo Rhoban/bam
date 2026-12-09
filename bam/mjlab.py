@@ -531,11 +531,17 @@ class BamActuator(Actuator):
                     )
 
                     if bam.quadratic:
-                        # m6 — quadratic term; directional: motor-side vs external-side
+                        # m6 — quadratic term, only when the motor and external
+                        # torques oppose each other; directional: motor-side vs
+                        # external-side (same as bam.model.Model.compute_frictions)
                         abs_ext = torch.abs(external_torque)
                         abs_mot = torch.abs(motor_torque)
-                        drive_mask = (abs_mot > abs_ext).to(motor_torque.dtype)
-                        backdrive_mask = 1.0 - drive_mask
+                        dtype = motor_torque.dtype
+                        opposed = (
+                            torch.sign(external_torque) != torch.sign(motor_torque)
+                        ).to(dtype)
+                        drive_mask = (abs_mot > abs_ext).to(dtype)
+                        backdrive_mask = (abs_ext > abs_mot).to(dtype)
                         quad_term = (
                             drive_mask
                             * bam.load_friction_external_quad.value
@@ -544,7 +550,9 @@ class BamActuator(Actuator):
                             * bam.load_friction_motor_quad.value
                             * abs_mot**2
                         )
-                        frictionloss = frictionloss + stribeck_coeff * quad_term
+                        frictionloss = (
+                            frictionloss + stribeck_coeff * quad_term * opposed
+                        )
             else:
                 # m3/m4 — non-directional gearbox torque
                 gearbox_torque = torch.abs(external_torque - motor_torque)
