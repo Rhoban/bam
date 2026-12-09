@@ -113,7 +113,8 @@ jobs:
 
       - uses: astral-sh/setup-uv@v10
 
-      # Only errors that break the code (syntax errors, undefined names), on
+      # Only errors that break the code (syntax errors, undefined names,
+      # redefinitions that shadow a definition), on
       # every file, including the hardware scripts that the tests cannot run
       - name: Check for syntax errors and undefined names
-        run: uvx ruff check --select E9,F63,F7,F82 bam tests
+        run: uvx ruff check --select E9,F63,F7,F82,F811 bam tests
