@@ -27,16 +27,19 @@ class FeetechHLSActuator(VoltageControlledActuator):
             # register-to-duty scaling.
             error_gain=0.166,
             max_pwm=1.0,
-            max_current=1.37,
         )
 
     def initialize(self):
         # Datasheet stall and no-load specifications both put Kt near 0.97 Nm/A.
-        self.model.kt = Parameter(0.97, 0.5, 1.6)
+        # Position logs only constrain combinations of kt and R (stiffness
+        # kt * error_gain_ratio / R, damping kt^2 / R): kt and R are effective
+        # values, and R is kept around its bench measurements so that they stay
+        # physically meaningful.
+        self.model.kt = Parameter(0.97, 0.2, 2.5)
 
-        # Position-mode PWM makes R observable; initialize from the two bench
-        # measurements (7.06 and 7.56 ohm) and let the voltage data identify it.
-        self.model.R = Parameter(7.5, 4.0, 11.0)
+        # Bench measurements: 7.06 and 7.56 ohm, and 8.0 ohm from the datasheet
+        # stall current
+        self.model.R = Parameter(7.5, 6.0, 9.0)
 
         # Convert the firmware Kp register to duty. The HLS manual does not
         # specify this scale, so it must be identified from position-mode logs.
@@ -44,11 +47,6 @@ class FeetechHLSActuator(VoltageControlledActuator):
 
         self.model.armature = Parameter(0.001, 0.00001, 0.006)
         self.model.q_offset = Parameter(0.0, -0.5, 0.5)
-
-        # Bounds scale with the ~0.5 Nm operating torque on this pendulum.
-        self.model.max_friction_base = 0.08
-        self.model.max_load_friction = 0.15
-        self.model.max_viscous_friction = 0.2
 
     def compute_control(self, q_target, q, dq, dt):
         duty_cycle = (
