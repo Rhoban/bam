@@ -7,8 +7,24 @@
 #     http://www.apache.org/licenses/LICENSE-2.0
 
 import os
+import sys
 import numpy as np
 from dynamixel_sdk import *
+
+
+def set_low_latency(port: str) -> None:
+    """Set the low latency mode of a USB serial port, with setserial.
+
+    This only exists on Linux. On Windows, the latency timer of an FTDI adapter
+    is set in the device manager (port settings, advanced, latency timer: 1 ms);
+    on macOS, the FTDI driver uses a low latency by default.
+    """
+    if not sys.platform.startswith("linux"):
+        return
+    if os.system(f"setserial {port} low_latency") != 0:
+        raise Exception(
+            "Failed to set low latency mode (you can try: sudo apt install setserial)"
+        )
 
 # =============================================================================
 # Control table – Protocol V1 (MX / AX series)
@@ -65,11 +81,7 @@ class DynamixelActuatorV1:
     def __init__(self, port: str, id: int = 1):
         self.id = id
 
-        result = os.system(f"setserial {port} low_latency")
-        if result != 0:
-            raise Exception(
-                "Failed to set low latency mode (you can try: sudo apt install setserial)"
-            )
+        set_low_latency(port)
 
         self.portHandler = PortHandler(port)
         self.packetHandler = PacketHandler(1.0)
@@ -150,12 +162,7 @@ class DynamixelXL320:
     def __init__(self, port: str, id: int = 1):
         self.id = id
 
-        result = os.system(f"setserial {port} low_latency")
-        if result != 0:
-            raise Exception(
-                "Failed to set low latency mode "
-                "(you can try: sudo apt install setserial)"
-            )
+        set_low_latency(port)
 
         self.portHandler = PortHandler(port)
         self.packetHandler = PacketHandler(2.0)  # Protocol 2.0 mandatory

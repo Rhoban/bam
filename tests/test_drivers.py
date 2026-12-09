@@ -122,6 +122,7 @@ def test_mx_write_commands():
 def test_drivers_open_the_port(monkeypatch):
     import fake_hardware
 
+    monkeypatch.setattr(dynamixel.sys, "platform", "linux")
     servo = fake_hardware.FakeServo(fake_hardware.FakeClock())
     monkeypatch.setattr(dynamixel, "PortHandler", fake_hardware.FakePortHandler)
     monkeypatch.setattr(dynamixel, "PacketHandler", fake_hardware.fake_packet_handler(servo))
@@ -135,3 +136,20 @@ def test_drivers_open_the_port(monkeypatch):
     monkeypatch.setattr(dynamixel.os, "system", lambda c: 1)
     with pytest.raises(Exception, match="low latency"):
         dynamixel.DynamixelXL320("/dev/fake")
+
+
+@pytest.mark.parametrize("platform", ["win32", "darwin"])
+def test_drivers_open_the_port_without_setserial(monkeypatch, platform):
+    # setserial only exists on Linux: elsewhere, the port opens without it
+    import fake_hardware
+
+    servo = fake_hardware.FakeServo(fake_hardware.FakeClock())
+    monkeypatch.setattr(dynamixel, "PortHandler", fake_hardware.FakePortHandler)
+    monkeypatch.setattr(dynamixel, "PacketHandler", fake_hardware.fake_packet_handler(servo))
+    monkeypatch.setattr(dynamixel.sys, "platform", platform)
+    commands = []
+    monkeypatch.setattr(dynamixel.os, "system", lambda c: commands.append(c) or 1)
+    mx = dynamixel.DynamixelActuatorV1("COM3")
+    xl320 = dynamixel.DynamixelXL320("COM3")
+    assert commands == []
+    assert mx.portHandler.port == xl320.portHandler.port == "COM3"
