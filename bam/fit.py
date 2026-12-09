@@ -237,7 +237,9 @@ else:
 
     def optuna_run(enable_monitoring=True):
         if args.workers > 1:
-            study = optuna.load_study(study_name=study_name, storage=study_url)
+            study = optuna.load_study(
+                study_name=study_name, storage=study_url, sampler=sampler
+            )
         else:
             study = optuna.create_study(sampler=sampler)
         optuna.logging.set_verbosity(optuna.logging.WARNING)
