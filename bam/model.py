@@ -76,9 +76,9 @@ class Model:
             are created on this model.
         """
         self.actuator = actuator
-        self.actuator.set_model(self)
 
-        # Offset of the motor (testbench error)
+        # Offset of the motor (testbench error). Created before the actuator is
+        # initialized, so that an actuator can declare its own bounds.
         self.q_offset = Parameter(0.0, -0.1, 0.1)
 
         # Command delay [s]: transport/communication lag between the commanded goal
@@ -87,6 +87,8 @@ class Model:
         # that is always identified. Applied in bam.simulate.Simulator.rollout_log
         # by fractionally shifting the recorded goal-position sequence.
         self.command_delay = Parameter(0.0, 0.0, 0.05)
+
+        self.actuator.set_model(self)
 
         # Base friction is always here, stribeck friction is added when not moving [Nm]
         self.friction_base = Parameter(0.05, 0.0, self.max_friction_base)

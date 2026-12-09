@@ -78,11 +78,6 @@ def test_load_parameters_from_dict():
     assert model.friction_base.value == 0.123
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Model.set_actuator overwrites the q_offset declared by the actuator "
-    "with the generic +/-0.1 rad bound",
-)
 def test_actuator_can_declare_q_offset_bounds():
     # The STS3215 declares q_offset in [-0.2, 0.2]
     model = models["m1"]()
