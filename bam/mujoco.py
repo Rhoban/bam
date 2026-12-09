@@ -146,8 +146,9 @@ class MujocoController:
             )
             current = max(current, 0.0)  # Only consider positive current draw
             vin_eff = vin_orig - self.vin_drop_resistance * current
-            if self.vin_min is not None:
-                vin_eff = max(vin_eff, self.vin_min)
+            # The supply voltage can not become negative, whatever the estimated
+            # current (it is estimated from the previous step)
+            vin_eff = max(vin_eff, 0.0 if self.vin_min is None else self.vin_min)
             act.vin = vin_eff
 
         # Time going backwards means that the simulation was reset (for instance

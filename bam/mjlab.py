@@ -713,8 +713,10 @@ class BamActuator(Actuator):
             )  # (N, 1)
             current = torch.clamp(current, min=0.0)  # only positive draw
             vin = vin - self.vin_drop_resistance * current  # (N, 1), broadcast safe
-            if self.cfg.vin_min is not None:
-                vin = torch.clamp(vin, min=self.cfg.vin_min)
+            # The supply voltage can not become negative, whatever the estimated
+            # current (it is estimated from the previous step)
+            vin_min = 0.0 if self.cfg.vin_min is None else self.cfg.vin_min
+            vin = torch.clamp(vin, min=vin_min)
 
         friction_viscous = bam.friction_viscous.value
         vel = cmd.vel  # (N, J)
