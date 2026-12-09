@@ -457,8 +457,12 @@ def load_config(
             model = load_model_from_dict(value["model"])
             model.actuator.kp = kp
             model.actuator.vin = vin
-            model.actuator.error_gain = value["error_gain"]
-            model.actuator.max_pwm = value["max_pwm"]
+            # Optional overrides of the firmware constants calibrated in the
+            # actuator class (duty cycle per unit of kp * error, and maximum duty)
+            if "error_gain" in value:
+                model.actuator.error_gain = value["error_gain"]
+            if "max_pwm" in value:
+                model.actuator.max_pwm = value["max_pwm"]
 
             bam_controllers[key] = MujocoController(
                 model, dofs, mujoco_model, mujoco_data
