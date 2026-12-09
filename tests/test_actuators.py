@@ -128,3 +128,38 @@ def test_to_mujoco_includes_the_identified_gain_ratio():
     )
     assert model.error_gain_ratio.value != 1.0
     assert to_mujoco(act)["kp"] == pytest.approx(expected)
+
+
+def test_current_controlled_clamps_to_current_limit():
+    model = make("xl330i")
+    act = model.actuator
+    act.vin = 1000.0  # the supply never limits here
+    limit = model.current_limit.value
+    assert act.compute_control(10.0, 0.0, 0.0, 0.005) == pytest.approx(limit)
+    assert act.compute_control(-10.0, 0.0, 0.0, 0.005) == pytest.approx(-limit)
+
+
+def test_current_controlled_is_bounded_by_the_supply():
+    # With a low supply voltage, the current is what the H-bridge can deliver
+    model = make("xl330i")
+    act = model.actuator
+    act.vin = 0.5
+    R = model.R.value
+    current = act.compute_control(10.0, 0.0, 0.0, 0.005)
+    assert current == pytest.approx(act.max_pwm * act.vin / R)
+
+
+def test_xl330_bus_current_model():
+    # The XL330 regulates the bus current I_bus = duty * I_phase: at stall,
+    # duty = sqrt(R * I_bus / vin) and the torque is kt * duty * vin / R
+    model = make("xl330i")
+    act = model.actuator
+    kt, R, vin = model.kt.value, model.R.value, act.vin
+    bus_current = 0.2
+    duty = np.sqrt(R * bus_current / vin)
+    assert act.compute_torque(bus_current, True, 0.0, 0.0) == pytest.approx(
+        kt * duty * vin / R
+    )
+    assert act.compute_torque(-bus_current, True, 0.0, 0.0) == pytest.approx(
+        -kt * duty * vin / R
+    )

@@ -109,3 +109,50 @@ def test_profile_limits_acceleration():
     acceleration = np.diff([0.0] + list(velocity)) / dt
     assert np.max(np.abs(acceleration)) <= 20.0 + 1e-6
     assert targets[-1] == pytest.approx(1.0, abs=1e-9)
+
+
+def test_profile_batch_matches_single():
+    # A batch with different profiles, one of them disabled (0), gives the same
+    # internal targets as each entry evaluated on its own
+    accelerations = np.array([0.0, 10.0, 40.0])
+    goals = np.array([1.0, -0.5, 0.8])
+    dt = 0.005
+
+    m = model()
+    m.actuator.profile_acceleration = accelerations
+    q = np.zeros(3)
+    batch = []
+    for _ in range(100):
+        m.actuator.compute_control(goals, q, q, dt)
+        batch.append(np.array(m.actuator.q_target_smooth))
+
+    for i in range(3):
+        single = model()
+        single.actuator.profile_acceleration = (
+            None if accelerations[i] == 0 else accelerations[i]
+        )
+        for k in range(100):
+            single.actuator.compute_control(goals[i], 0.0, 0.0, dt)
+            assert single.actuator.q_target_smooth == pytest.approx(batch[k][i])
+
+
+def test_profile_with_torch():
+    torch = pytest.importorskip("torch")
+    from bam.actuator import TorchBackend
+
+    m = model()
+    m.actuator.profile_acceleration = 20.0
+    numpy_targets = []
+    for _ in range(50):
+        m.actuator.compute_control(1.0, 0.0, 0.0, 0.005)
+        numpy_targets.append(float(m.actuator.q_target_smooth))
+
+    m = model()
+    m.actuator.backend = TorchBackend()
+    m.actuator.profile_acceleration = 20.0
+    zero = torch.zeros(2, 1, dtype=torch.float64)
+    for k in range(50):
+        m.actuator.compute_control(zero + 1.0, zero, zero, 0.005)
+        assert m.actuator.q_target_smooth[0, 0].item() == pytest.approx(
+            numpy_targets[k]
+        )

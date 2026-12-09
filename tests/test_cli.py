@@ -4,6 +4,7 @@ bam.process → bam.fit → bam.mae."""
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -125,3 +126,28 @@ def test_fit_with_workers_then_continue_the_study(tmp_path, raw_logs):
     study = optuna.load_study(study_name=name, storage=f"sqlite:///{tmp_path}/study.db")
     # 4 trials for each of the 2 workers, then 3 more
     assert len(study.trials) == 11
+
+
+def test_mae_with_the_mujoco_backend(tmp_path, raw_logs):
+    pytest.importorskip("mujoco")
+    processed = tmp_path / "processed"
+    processed.mkdir()
+    run("bam.process", "--raw", str(raw_logs), "--logdir", str(processed), cwd=tmp_path)
+
+    import bam
+
+    params = str(Path(bam.__file__).parent / "params" / "feetech_sts3215_12V")
+    results = {}
+    for backend in ([], ["--mujoco"]):
+        out = tmp_path / f"mae{len(backend)}.json"
+        run(
+            "bam.mae", "--params", params, "--logdir", str(processed),
+            "--json", str(out), *backend, cwd=tmp_path,
+        )  # fmt: skip
+        results[bool(backend)] = json.load(open(out))
+    assert set(results[False]) == {f"m{i}" for i in range(1, 7)}
+    for name in results[False]:
+        # Both backends agree within 2 mrad
+        assert results[True][name]["mean"] == pytest.approx(
+            results[False][name]["mean"], abs=0.002
+        )

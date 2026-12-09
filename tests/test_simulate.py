@@ -163,3 +163,33 @@ def test_message_die_exits_with_an_error(capsys):
     assert exit_info.value.code == 1
     out = capsys.readouterr().out
     assert "something went wrong" in out and "None" not in out
+
+
+def test_cubic_interpolation():
+    from bam.trajectory import cubic_interpolate
+
+    keyframes = [[0.0, 0.0, 0.0], [2.0, 1.0, 0.0], [3.0, 0.5, -1.0]]
+    for t, x, _ in keyframes:
+        assert cubic_interpolate(keyframes, t) == pytest.approx(x)
+    # Derivatives at the keyframes, by finite differences
+    eps = 1e-6
+    for t, _, dx in keyframes[1:-1]:
+        slope = (
+            cubic_interpolate(keyframes, t + eps) - cubic_interpolate(keyframes, t - eps)
+        ) / (2 * eps)
+        assert slope == pytest.approx(dx, abs=1e-4)
+    # Held outside of the keyframes
+    assert cubic_interpolate(keyframes, -1.0) == 0.0
+    assert cubic_interpolate(keyframes, 10.0) == 0.5
+
+
+def test_command_delay_shifts_the_response():
+    # With a command delay, the simulated response is the one without delay,
+    # shifted in time
+    model = load_model(motor_name="mx64", model="m1")
+    log = make_log("sin_time_square", 2.0, 0.5, 0.05, 0.15, kp=32.0)
+    model.command_delay.value = 0.0
+    base, _, _ = simulate.Simulator(model).rollout_log(log, simulate_control=True)
+    model.command_delay.value = 0.05  # 10 steps
+    delayed, _, _ = simulate.Simulator(model).rollout_log(log, simulate_control=True)
+    np.testing.assert_allclose(delayed[10:], base[:-10], atol=1e-9)
