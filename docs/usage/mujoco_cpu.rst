@@ -117,6 +117,7 @@ before every ``mj_step``:
 .. code-block:: python
 
    mujoco.mj_resetData(mj_model, mj_data)
+   controller.reset()
 
    joint_names = ["joint_1", ..., "joint_n"]
    target_angles = [...]

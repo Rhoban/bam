@@ -150,6 +150,12 @@ class MujocoController:
                 vin_eff = max(vin_eff, self.vin_min)
             act.vin = vin_eff
 
+        # Time going backwards means that the simulation was reset (for instance
+        # with mj_resetData) without calling reset(): do it, so that a stateful
+        # control law restarts from the current state
+        if self.mujoco_data.time < self.last_ts:
+            self.reset()
+
         # Computing the control signal (when the actuator defines a max_current,
         # the firmware current limiter is applied here as a duty-cycle constraint)
         dt = self.mujoco_data.time - self.last_ts

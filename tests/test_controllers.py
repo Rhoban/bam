@@ -147,3 +147,25 @@ def test_pendulum_spec_applies_q_offset(q_offset):
     # Gravity is evaluated at q + q_offset, as in the reference simulator
     expected = Pendulum(log).compute_bias(q + q_offset, 0.0)
     assert -mj_data.qfrc_bias[0] == pytest.approx(expected, rel=1e-6)
+
+
+@pytest.mark.parametrize("call_reset", [True, False])
+def test_controller_after_a_simulation_reset(call_reset):
+    # After mj_resetData, the STS3215 firmware target restarts from the current
+    # position, whether or not controller.reset() is called
+    model = load_model(motor_name="feetech_sts3215_12V", model="m6")
+    model.actuator.kp = 16.0
+    spec = MujocoPendulum({"mass": 0.2, "arm_mass": 0.01, "length": 0.15}).build_spec(
+        "joint"
+    )
+    mj_model = spec.compile()
+    mj_data = mujoco.MjData(mj_model)
+    controller = bam_mujoco.MujocoController(model, "joint", mj_model, mj_data)
+    run([controller], mj_model, mj_data, {"joint": 1.0}, steps=400)
+
+    mujoco.mj_resetData(mj_model, mj_data)
+    mujoco.mj_forward(mj_model, mj_data)
+    if call_reset:
+        controller.reset()
+    run([controller], mj_model, mj_data, {"joint": 0.0}, steps=100)
+    assert abs(mj_data.qpos[0]) < 0.01
