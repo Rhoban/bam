@@ -66,7 +66,7 @@ class MujocoController:
         self.act_indexes = [
             self.mujoco_model.actuator(name).id for name in self.actuator
         ]
-        # Joint indexes (efc_id)
+        # Joint indexes of each actuator's transmission
         # Retrieved using the first element of the trnid
         self.joint_indexes = [
             self.mujoco_model.actuator(name).trnid[0] for name in self.actuator
@@ -145,6 +145,11 @@ class MujocoController:
         # the firmware current limiter is applied here as a duty-cycle constraint)
         dt = self.mujoco_data.time - self.last_ts
         self.last_ts = self.mujoco_data.time
+        if dt <= 0.0 and getattr(act, "profile_acceleration", None) is not None:
+            # First update (or first one after a reset): no time has elapsed yet,
+            # but a firmware profile has to advance over the step about to be
+            # taken, as it does in the reference simulator
+            dt = self.mujoco_model.opt.timestep
         # A stateful control law keeps its state on the actuator, which is shared
         # with any other controller using the same Model: swap in our own state
         # around the call.
@@ -179,7 +184,7 @@ class MujocoController:
         )
         # Repeat the indexes (now N_id x N_efc)
         id_repeated = np.repeat(
-            [self.joint_indexes], len(self.mujoco_data.efc_id), axis=0
+            [self.dof_indexes], len(self.mujoco_data.efc_id), axis=0
         ).T
         # Do the batched test (element wise)
         selector = efc_id_repeated == id_repeated
@@ -249,9 +254,7 @@ class Simulator:
                 "length": testbench.length,
             }
         )
-        return pendulum.build_spec(
-            self.actuator, q_offset=self.model.q_offset.value
-        )
+        return pendulum.build_spec(self.actuator, q_offset=self.model.q_offset.value)
 
     def reset(self, q: float = 0.0, dq: float = 0.0):
         """(Re)build the environments and reset them to a given state.

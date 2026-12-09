@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "better-actuator-models"
-version = "1.0.2"
+version = "1.0.4"
 description = "BAM: Better Actuator Models is a Python library dedicated to the identification and simulation of advanced actuator models."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -30,15 +30,9 @@ mujoco = [
 ]
 # Use identified models in MuJoCo Warp via mjlab (GPU).
 mjlab = [
-    "mjlab>=1.3,<1.4",
-    # mjlab 1.3 targets the MuJoCo Warp 3.7 era: it uses `ls_parallel` (removed in
-    # mujoco-warp 3.9.1) and `wp.context` (removed in warp-lang 1.15). Pin the
-    # simulation stack to that compatible combo, otherwise Simulation() raises
-    # "ls_parallel was removed" / "module 'warp' has no attribute 'context'".
-    "mujoco-warp>=3.7,<3.8",
-    "mujoco>=3.7,<3.8",
-    "warp-lang>=1.12,<1.13",
-    "scipy"
+    # mjlab pins the compatible simulation stack itself (mujoco, mujoco-warp,
+    # warp-lang, mjviser): mjlab 1.6 uses mujoco and mujoco-warp 3.11.
+    "mjlab>=1.6.1,<1.7",
 ]
 # Identify your own motors: hardware drivers, optimization, logging, plotting.
 identification = [

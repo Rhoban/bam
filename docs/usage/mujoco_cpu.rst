@@ -183,6 +183,20 @@ introduced.
    Group all joints powered by the same battery under a single controller if you
    need the shared-supply behavior.
 
+Firmware acceleration profile (STS3215)
+---------------------------------------
+
+If your STS3215 servos run with their firmware acceleration profile enabled
+(see :ref:`sts3215-acceleration-profile`), set it on the actuator after loading
+the model:
+
+.. code-block:: python
+
+   from bam.feetech.actuator import STS3215Actuator
+
+   model = load_model("params/feetech_sts3215_12V/m6.json")
+   model.actuator.profile_acceleration = STS3215Actuator.register_acceleration(254, 254)
+
 Multi-actuator config file
 --------------------------
 

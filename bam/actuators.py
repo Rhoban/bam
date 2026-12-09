@@ -32,6 +32,7 @@ actuators = {
     "erob80_50": lambda: ErobActuator(Pendulum, damping=1.0),
     # Feetech STS3215
     "sts3215": lambda: STS3215Actuator(Pendulum),
+    "sts3215_12v": lambda: STS3215Actuator(Pendulum, vin=12.0),
     # Feetech HLS2915 (firmware Position mode, voltage model)
     "feetech_hls2915": lambda: FeetechHLSActuator(Pendulum),
     # Waveshare ST3025

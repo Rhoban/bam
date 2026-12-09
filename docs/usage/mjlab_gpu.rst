@@ -21,7 +21,7 @@ Or, with `uv <https://docs.astral.sh/uv/>`_:
 
    uv add "better-actuator-models[mjlab]"
 
-BAM is compatible with mjlab 1.3.
+BAM is compatible with mjlab 1.6.
 
 Registering the BAM init event
 ------------------------------
@@ -89,6 +89,21 @@ parameter JSON. They can be overridden at config level:
       target_names_expr=(r".*",),
       vin=7.5,      # supply voltage [V]
       kp_fw=125.0,  # firmware P-gain
+   )
+
+For the Feetech STS3215, the firmware acceleration profile can be enabled the
+same way with ``profile_acceleration`` [rad/s²] (see
+:ref:`sts3215-acceleration-profile`):
+
+.. code-block:: python
+
+   from bam.feetech.actuator import STS3215Actuator
+
+   actuator_cfg = BamActuatorCfg(
+      motor_name="feetech_sts3215_12V",
+      model="m6",
+      target_names_expr=(r".*",),
+      profile_acceleration=STS3215Actuator.register_acceleration(254, 254),
    )
 
 Domain randomization
