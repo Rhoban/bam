@@ -233,3 +233,11 @@ def test_other_tools(tmp_path, raw_logs):
     out = run_tool("bam.to_mujoco", "--params", bundled("waveshare_st3025/m1.json"),
                    "--kp", "16", "--vin", "12", cwd=tmp_path)  # fmt: skip
     assert "kp" in out
+
+
+def test_mae_box_plot(tmp_path, processed_logs):
+    out = run_tool(
+        "bam.mae", "--params", bundled("feetech_sts3215_12V"), "--logdir",
+        str(processed_logs), "--sort", cwd=tmp_path,
+    )  # fmt: skip
+    assert out.count("MAE =") == 6
