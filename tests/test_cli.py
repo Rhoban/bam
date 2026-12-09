@@ -84,3 +84,44 @@ def test_fit_then_mae(tmp_path, raw_logs):
     mae = json.load(open(results))
     assert len(mae["params"]["per_log"]) == 4
     assert np.isfinite(mae["params"]["mean"])
+
+
+def test_process_with_repeated_timestamps(tmp_path):
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    log = make_log("sin_sin", 0.5, 0.2, 0.01, 0.15, kp=8, dt=0.004)
+    del log["dt"]
+    # Two samples read at the very start of the recording
+    log["entries"][0]["timestamp"] = log["entries"][1]["timestamp"] = 0.0
+    json.dump(log, open(raw / "0.json", "w"))
+    processed = tmp_path / "processed"
+    processed.mkdir()
+    run("bam.process", "--raw", str(raw), "--logdir", str(processed), cwd=tmp_path)
+    entries = json.load(open(processed / "0.json"))["entries"]
+    assert all(np.isfinite(e["position"]) for e in entries)
+
+
+def test_fit_with_workers_then_continue_the_study(tmp_path, raw_logs):
+    pytest.importorskip("optuna")
+    import re
+
+    processed = tmp_path / "processed"
+    processed.mkdir()
+    run("bam.process", "--raw", str(raw_logs), "--logdir", str(processed), cwd=tmp_path)
+    common = ["--logdir", str(processed), "--actuator", "sts3215_12v", "--model", "m1"]
+    out = run(
+        "bam.fit", *common, "--trials", "4", "--workers", "2",
+        "--output", str(tmp_path / "a.json"), cwd=tmp_path,
+    )  # fmt: skip
+    name = re.search(r"Study (study_\S+)", out).group(1)
+    assert json.load(open(tmp_path / "a.json"))["model"] == "m1"
+
+    run(
+        "bam.fit", *common, "--trials", "3", "--load-study", name,
+        "--output", str(tmp_path / "b.json"), cwd=tmp_path,
+    )  # fmt: skip
+    import optuna
+
+    study = optuna.load_study(study_name=name, storage=f"sqlite:///{tmp_path}/study.db")
+    # 4 trials for each of the 2 workers, then 3 more
+    assert len(study.trials) == 11
