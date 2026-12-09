@@ -1,0 +1,217 @@
+"""The recorders, run end to end on fake hardware (see fake_hardware.py): the
+logs they write must go through bam.process and load in a simulation."""
+
+import json
+import runpy
+import sys
+import time
+
+import numpy as np
+import pytest
+
+import fake_hardware
+from bam import simulate
+from bam.logs import Logs
+from bam.model import load_model
+from bam.trajectory import trajectories
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    clock = fake_hardware.FakeClock()
+    monkeypatch.setattr(time, "time", clock.time)
+    monkeypatch.setattr(time, "sleep", clock.sleep)
+    return clock
+
+
+@pytest.fixture
+def servo(clock):
+    return fake_hardware.FakeServo(clock)
+
+
+def run_module(monkeypatch, module, *args):
+    monkeypatch.setattr(sys, "argv", [module, *args])
+    runpy.run_module(module, run_name="__main__")
+
+
+def recorded_log(logdir):
+    (path,) = logdir.glob("*.json")
+    return json.load(open(path))
+
+
+def check_pipeline(tmp_path, monkeypatch, raw, motor):
+    """bam.process the raw logs, load them with Logs and roll them out."""
+    processed = tmp_path / "processed"
+    processed.mkdir()
+    run_module(monkeypatch, "bam.process", "--raw", str(raw), "--logdir", str(processed))
+    (log,) = Logs(str(processed)).logs
+    model = load_model(motor_name=motor, model="m6")
+    positions, _, _ = simulate.Simulator(model).rollout_log(log, simulate_control=True)
+    assert np.all(np.isfinite(positions))
+    return log
+
+
+def check_entries(log, trajectory):
+    entries = log["entries"]
+    times = [e["timestamp"] for e in entries]
+    assert np.all(np.diff(times) > 0)
+    assert times[-1] == pytest.approx(trajectories[trajectory].duration, abs=0.01)
+    for entry in entries:
+        for key in ("position", "speed", "goal_position", "torque_enable"):
+            assert key in entry
+    # The fake servo follows its goal
+    goals = np.array([e["goal_position"] for e in entries])
+    positions = np.array([e["position"] for e in entries])
+    enabled = np.array([e["torque_enable"] for e in entries])
+    assert np.mean(np.abs(goals - positions)[enabled]) < 0.1
+
+
+@pytest.mark.parametrize("trajectory", ["sin_sin", "lift_and_drop"])
+def test_feetech_recorder(tmp_path, monkeypatch, servo, trajectory):
+    for name, module in fake_hardware.fake_pypot(servo, 0, 50).items():
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setitem(sys.modules, "rustypot", fake_hardware.fake_rustypot(servo)["rustypot"])
+    raw = tmp_path / "raw"
+    run_module(
+        monkeypatch, "bam.feetech.record",
+        "--mass", "0.2", "--arm_mass", "0.01", "--length", "0.15", "--vin", "12",
+        "--logdir", str(raw), "--trajectory", trajectory, "--motor", "sts3215",
+        "--kp", "16", "--id", "3", "--port", "/dev/fake",
+    )  # fmt: skip
+
+    assert servo.port == "/dev/fake" and servo.id == 3 and servo.kp == 16
+    log = recorded_log(raw)
+    assert {k: log[k] for k in ("mass", "arm_mass", "length", "kp", "vin")} == {
+        "mass": 0.2, "arm_mass": 0.01, "length": 0.15, "kp": 16, "vin": 12.0,
+    }  # fmt: skip
+    assert (log["acceleration"], log["maximum_acceleration"]) == (0, 50)
+    check_entries(log, trajectory)
+    # After the recording the servo is brought back to 0 and released
+    assert abs(servo.goal) < 1e-9 and not servo.torque
+
+    log = check_pipeline(tmp_path, monkeypatch, raw, "feetech_sts3215_12V")
+    # The registers of the log enable the acceleration profile
+    model = load_model(motor_name="feetech_sts3215_12V", model="m6")
+    model.actuator.load_log(log)
+    assert model.actuator.profile_acceleration == pytest.approx(
+        50 * model.actuator.ACCELERATION_UNIT
+    )
+
+
+def test_feetech_recorder_requires_vin(tmp_path, monkeypatch, servo):
+    for name, module in fake_hardware.fake_pypot(servo).items():
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setitem(sys.modules, "rustypot", fake_hardware.fake_rustypot(servo)["rustypot"])
+    with pytest.raises(SystemExit):
+        run_module(
+            monkeypatch, "bam.feetech.record", "--mass", "0.2", "--length", "0.15",
+            "--logdir", str(tmp_path), "--motor", "sts3215", "--id", "1",
+        )  # fmt: skip
+
+
+def test_dynamixel_xl330_recorder(tmp_path, monkeypatch, servo):
+    monkeypatch.setitem(sys.modules, "rustypot", fake_hardware.fake_rustypot(servo)["rustypot"])
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    run_module(
+        monkeypatch, "bam.dynamixel.record",
+        "--mass", "0.1", "--arm-mass", "0.01", "--length", "0.1", "--vin", "7.5",
+        "--logdir", str(raw), "--trajectory", "up_and_down", "--motor", "xl330",
+        "--kp", "400", "--port", "/dev/fake",
+    )  # fmt: skip
+    assert servo.port == "/dev/fake" and servo.kp == 400
+    log = recorded_log(raw)
+    assert log["vin"] == 7.5 and log["arm-mass"] == 0.01
+    check_entries(log, "up_and_down")
+    assert not servo.torque
+
+    log = check_pipeline(tmp_path, monkeypatch, raw, "xl330")
+    # Logs reads the hyphenated arm mass written by this recorder
+    assert log["arm_mass"] == 0.01
+
+
+def test_dynamixel_mx_recorder(tmp_path, monkeypatch, servo):
+    pytest.importorskip("dynamixel_sdk")
+    from bam.dynamixel import dynamixel
+
+    monkeypatch.setattr(dynamixel, "PortHandler", fake_hardware.FakePortHandler)
+    monkeypatch.setattr(dynamixel, "PacketHandler", fake_hardware.fake_packet_handler(servo))
+    monkeypatch.setattr(dynamixel.os, "system", lambda command: 0)  # setserial
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    run_module(
+        monkeypatch, "bam.dynamixel.record",
+        "--mass", "0.5", "--arm-mass", "0.05", "--length", "0.15", "--vin", "15",
+        "--logdir", str(raw), "--trajectory", "up_and_down", "--motor", "mx64",
+        "--kp", "32",
+    )  # fmt: skip
+    assert servo.protocol == 1.0 and servo.kp == 32
+    log = recorded_log(raw)
+    check_entries(log, "up_and_down")
+    assert log["entries"][0]["input_volts"] == 12.0
+    assert not servo.torque
+    check_pipeline(tmp_path, monkeypatch, raw, "mx64")
+
+
+def test_erob_recorder(tmp_path, monkeypatch, servo):
+    for name, module in fake_hardware.fake_etherban(servo).items():
+        monkeypatch.setitem(sys.modules, name, module)
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    run_module(
+        monkeypatch, "bam.erob.record",
+        "--offset", "0.3", "--mass", "5", "--arm_mass", "0.5", "--length", "0.5",
+        "--vin", "48", "--logdir", str(raw), "--trajectory", "up_and_down",
+        "--motor", "erob80_50", "--kp", "25", "--damping", "1.0",
+    )  # fmt: skip
+    log = recorded_log(raw)
+    assert (log["vin"], log["kp"], log["damping"]) == (48.0, 25, 1.0)
+    # Positions are recorded relative to the offset
+    goals = np.array([e["goal_position"] for e in log["entries"]])
+    positions = np.array([e["position"] for e in log["entries"]])
+    assert np.mean(np.abs(goals - positions)) < 0.1
+    assert servo.stopped
+    check_pipeline(tmp_path, monkeypatch, raw, "erob80_50")
+
+
+@pytest.mark.parametrize(
+    "module, args, expected",
+    [
+        (
+            "bam.feetech.all_record",
+            ["--mass", "0.2", "--length", "0.15", "--arm_mass", "0.01", "--motor",
+             "sts3215", "--id", "2", "--logdir", "raw", "--vin", "12"],
+            ["--mass 0.2 ", "--arm_mass 0.01", "--id 2", "--vin 12.0",
+             "--port /dev/ttyACM0"],
+        ),
+        (
+            "bam.dynamixel.all_record",
+            ["--mass", "0.1", "--arm-mass", "0.01", "--length", "0.1", "--motor",
+             "xl330", "--logdir", "raw", "--vin", "7.5"],
+            ["--arm-mass 0.01", "--motor xl330", "--vin 7.5"],
+        ),
+        (
+            "bam.erob.all_record",
+            ["--offset", "0.3", "--damping", "1.0", "--mass", "5", "--arm_mass",
+             "0.5", "--length", "0.5", "--motor", "erob80_50", "--logdir", "raw",
+             "--vin", "48"],
+            ["--offset 0.3", "--damping 1.0", "--vin 48.0"],
+        ),
+    ],
+)  # fmt: skip
+def test_all_record_commands(monkeypatch, clock, module, args, expected):
+    import os
+
+    commands = []
+    monkeypatch.setattr(os, "system", lambda command: commands.append(command) or 0)
+    run_module(monkeypatch, module, *args)
+    assert commands
+    for command in commands:
+        for part in expected:
+            assert part in command, (part, command)
+        name = command.split("--trajectory ")[1].split()[0]
+        assert name in trajectories
+    # Every trajectory with every gain
+    gains = {c.split("--kp ")[1].split()[0] for c in commands}
+    names = {c.split("--trajectory ")[1].split()[0] for c in commands}
+    assert len(commands) == len(gains) * len(names)
