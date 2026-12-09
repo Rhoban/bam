@@ -10,7 +10,14 @@ from bam.model import load_model  # noqa: E402
 from bam.testbench import Pendulum  # noqa: E402
 from bam.testbench_mujoco import Pendulum as MujocoPendulum  # noqa: E402
 
-from conftest import BUNDLED_PARAMS, PARAMS_ROOT, golden_logs  # noqa: E402
+from conftest import (  # noqa: E402
+    BUNDLED_PARAMS,
+    MOTORS,
+    PARAMS_ROOT,
+    golden_logs,
+    motor_log,
+    motor_model,
+)
 from make_golden import rollout  # noqa: E402
 
 #: Mean position difference allowed with the reference simulator [rad]. The
@@ -50,21 +57,35 @@ def test_pendulum_spec_matches_analytic(mass, arm_mass, length):
     assert -data.qfrc_bias[0] == pytest.approx(analytic.compute_bias(q, 0.0), rel=1e-6)
 
 
-def test_controller_on_a_custom_model():
-    # MujocoController drives a joint of a user model, as documented
-    model = load_model(motor_name="xl330", model="m6")
-    model.actuator.kp = 400.0
-    spec = MujocoPendulum({"mass": 0.1, "arm_mass": 0.01, "length": 0.1}).build_spec(
-        "joint"
-    )
+@pytest.mark.parametrize("motor", MOTORS)
+def test_controller_on_a_custom_model(motor):
+    # MujocoController drives a joint of a user model, as documented, and gives
+    # the same motion as the reference simulator on the same pendulum
+    from bam import simulate
+
+    log = motor_log(motor, "up_and_down", 2.0)
+    # The controller alone has no command delay (a property of the test bench)
+    model = motor_model(motor)
+    model.command_delay.value = 0.0
+    reference, _, _ = simulate.Simulator(model).rollout_log(log, simulate_control=True)
+
+    model = motor_model(motor)
+    model.actuator.load_log(log)  # firmware gain and supply voltage of the log
+    spec = MujocoPendulum(log).build_spec("joint", q_offset=model.q_offset.value)
+    spec.option.timestep = log["dt"]
     mj_model = spec.compile()
     mj_data = mujoco.MjData(mj_model)
     controller = bam_mujoco.MujocoController(model, "joint", mj_model, mj_data)
-    controller.set_q_target("joint", 0.5)
-    for _ in range(400):
+    # The initial position of a hinge is its reference (-q_offset here)
+    mj_data.qpos[0] = log["entries"][0]["position"]
+    mujoco.mj_forward(mj_model, mj_data)
+    positions = []
+    for entry in log["entries"]:
+        positions.append(mj_data.qpos[0])
+        controller.set_q_target("joint", entry["goal_position"])
         controller.update()
         mujoco.mj_step(mj_model, mj_data)
-    assert mj_data.qpos[0] == pytest.approx(0.5, abs=0.05)
+    assert np.mean(np.abs(np.array(positions) - reference)) < DEFAULT_TOLERANCE
 
 
 class BrakingActuator(type(load_model(motor_name="mx64", model="m1").actuator)):

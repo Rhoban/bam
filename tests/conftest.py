@@ -104,3 +104,25 @@ def params_path():
         return str(PARAMS_ROOT / rel)
 
     return _path
+
+
+#: Every bundled motor (folder of bam/params). The tests that depend on the
+#: motor run on all of them.
+MOTORS = sorted(SETUPS)
+
+#: The motors that mjlab supports (DC motors, not the eRob current drives)
+DC_MOTORS = [m for m in MOTORS if not m.startswith("erob")]
+
+
+def motor_log(motor: str, trajectory: str, duration: float, **overrides) -> dict:
+    """A synthetic log on the pendulum and firmware gain set up for a motor."""
+    return make_log(trajectory, duration, **{**SETUPS[motor], **overrides})
+
+
+def motor_model(motor: str, model: str = "m6"):
+    """A bundled model, with the firmware gain set up for the motor."""
+    from bam.model import load_model
+
+    m = load_model(motor_name=motor, model=model)
+    m.actuator.kp = SETUPS[motor]["kp"]
+    return m

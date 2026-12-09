@@ -13,7 +13,7 @@ from bam.model import load_model  # noqa: E402
 from bam.testbench import Pendulum  # noqa: E402
 from bam.testbench_mujoco import Pendulum as MujocoPendulum  # noqa: E402
 
-from conftest import PARAMS_ROOT  # noqa: E402
+from conftest import DC_MOTORS, MOTORS, PARAMS_ROOT, SETUPS, motor_model  # noqa: E402
 
 TWO_JOINTS = """
 <mujoco>
@@ -75,16 +75,18 @@ def test_load_config(tmp_path):
     assert qpos == pytest.approx([0.5, 0.5], abs=0.05)
 
 
-def test_one_controller_for_several_joints():
-    model = load_model(motor_name="xl330", model="m6")
-    model.actuator.kp = 400.0
+@pytest.mark.parametrize("motor", MOTORS)
+def test_one_controller_for_several_joints(motor):
+    # One controller drives two joints, each towards its own target
+    model = motor_model(motor)
     mj_model, mj_data = two_joints()
     controller = bam_mujoco.MujocoController(model, ["j1", "j2"], mj_model, mj_data)
     qpos = run([controller], mj_model, mj_data, {"j1": 0.4, "j2": -0.3})
-    assert qpos == pytest.approx([0.4, -0.3], abs=0.05)
+    # Most of the way to the targets (a proportional loop leaves a static error)
+    assert 0.4 * 0.4 < qpos[0] < 0.45 and -0.35 < qpos[1] < -0.4 * 0.3
 
 
-@pytest.mark.parametrize("motor", ["feetech_sts3215_12V", "xl330"])
+@pytest.mark.parametrize("motor", MOTORS)
 def test_controllers_sharing_a_model_are_independent(motor):
     # Two controllers driving two joints with the same Model must behave as
     # with two separate models, even for a stateful control law (STS3215)
@@ -92,8 +94,8 @@ def test_controllers_sharing_a_model_are_independent(motor):
 
     def simulate(shared: bool):
         mj_model, mj_data = two_joints()
-        first = load_model(motor_name=motor, model="m6")
-        second = first if shared else load_model(motor_name=motor, model="m6")
+        first = motor_model(motor)
+        second = first if shared else motor_model(motor)
         controllers = [
             bam_mujoco.MujocoController(first, "j1", mj_model, mj_data),
             bam_mujoco.MujocoController(second, "j2", mj_model, mj_data),
@@ -103,17 +105,46 @@ def test_controllers_sharing_a_model_are_independent(motor):
     np.testing.assert_array_equal(simulate(True), simulate(False))
 
 
-def test_voltage_drop_lowers_the_torque():
-    def final_torque(resistance):
-        model = load_model(motor_name="mx64", model="m1")
+@pytest.mark.parametrize("motor", DC_MOTORS)
+def test_voltage_drop_lowers_the_torque(motor):
+    def first_torques(resistance):
+        model = motor_model(motor, "m1")
         mj_model, mj_data = two_joints()
         controller = bam_mujoco.MujocoController(
             model, ["j1", "j2"], mj_model, mj_data, vin_drop_resistance=resistance
         )
-        run([controller], mj_model, mj_data, {"j1": 1.0, "j2": 1.0}, steps=20)
-        return np.abs(mj_data.ctrl).sum()
+        voltages = []
+        original = model.actuator.compute_control
 
-    assert final_torque(2.0) < final_torque(None)
+        def spy(*args):
+            voltages.append(float(np.min(model.actuator.vin)))
+            return original(*args)
+
+        model.actuator.compute_control = spy
+        torques = []
+        for _ in range(5):
+            controller.set_q_target("j1", 1.0)
+            controller.set_q_target("j2", 1.0)
+            controller.update()
+            torques.append(mj_data.ctrl.sum())
+            mujoco.mj_step(mj_model, mj_data)
+        return np.array(torques), min(voltages)
+
+    nominal, _ = first_torques(None)
+    lowered, _ = first_torques(0.2)
+    # The drop needs a current estimate, from the previous step: the torques are
+    # the same until a current flows (the STS3215 firmware target starts at the
+    # current position, so its first torque is 0). At the first difference, the
+    # state is still the same and the drop lowers the torque (later, the joints
+    # move at different speeds, and their back-EMF differs)
+    differ = np.flatnonzero(lowered != nominal)
+    assert len(differ) > 0
+    first = differ[0]
+    assert first <= 2
+    assert lowered[first] < nominal[first]
+    # With an unrealistic resistance, the supply voltage still stays positive
+    _, lowest = first_torques(100.0)
+    assert lowest >= 0.0
 
 
 def test_vin_min_bounds_the_voltage_drop():
@@ -150,14 +181,13 @@ def test_pendulum_spec_applies_q_offset(q_offset):
 
 
 @pytest.mark.parametrize("call_reset", [True, False])
-def test_controller_after_a_simulation_reset(call_reset):
-    # After mj_resetData, the STS3215 firmware target restarts from the current
-    # position, whether or not controller.reset() is called
-    model = load_model(motor_name="feetech_sts3215_12V", model="m6")
-    model.actuator.kp = 16.0
-    spec = MujocoPendulum({"mass": 0.2, "arm_mass": 0.01, "length": 0.15}).build_spec(
-        "joint"
-    )
+@pytest.mark.parametrize("motor", MOTORS)
+def test_controller_after_a_simulation_reset(motor, call_reset):
+    # After mj_resetData, the controller restarts from the current state (for the
+    # STS3215, its firmware target), whether or not controller.reset() is called
+    model = motor_model(motor)
+    setup = SETUPS[motor]
+    spec = MujocoPendulum(setup).build_spec("joint")
     mj_model = spec.compile()
     mj_data = mujoco.MjData(mj_model)
     controller = bam_mujoco.MujocoController(model, "joint", mj_model, mj_data)

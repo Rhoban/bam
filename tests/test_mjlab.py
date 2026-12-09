@@ -12,7 +12,7 @@ torch = pytest.importorskip("torch")
 from bam.mjlab import BamActuator  # noqa: E402
 from bam.model import load_model  # noqa: E402
 
-from conftest import BUNDLED_PARAMS, PARAMS_ROOT  # noqa: E402
+from conftest import BUNDLED_PARAMS, DC_MOTORS, PARAMS_ROOT, SETUPS  # noqa: E402
 
 DC_MOTOR_PARAMS = [p for p in BUNDLED_PARAMS if not p.startswith("erob")]
 
@@ -49,7 +49,7 @@ DEFAULT_TOLERANCE = 0.003
 
 
 @pytest.mark.parametrize(
-    "params", ["feetech_sts3215_12V/m6.json", "xl330/m6.json", "mx64/m4.json"]
+    "params", [f"{motor}/m6.json" for motor in DC_MOTORS] + ["xl330/m1.json"]
 )
 def test_simulator_matches_reference(params):
     from bam.mjlab import Simulator
@@ -83,7 +83,7 @@ def test_simulator_batch_with_very_light_pendulums():
     np.testing.assert_allclose(batch[1], alone[0], atol=1e-4)
 
 
-def make_scene(num_envs, **cfg):
+def make_scene(num_envs, motor="feetech_sts3215_12V", **cfg):
     """A scene of num_envs single-joint pendulums driven by a BamActuator."""
     import mujoco
 
@@ -93,18 +93,16 @@ def make_scene(num_envs, **cfg):
     from mjlab.scene import Scene, SceneCfg
     from mjlab.sim import MujocoCfg, Simulation, SimulationCfg
 
+    setup = SETUPS[motor]
     actuator_cfg = BamActuatorCfg(
-        motor_name="feetech_sts3215_12V",
+        motor_name=motor,
         model="m6",
         target_names_expr=(r".*",),
-        kp_fw=16.0,
-        vin=12.0,
+        kp_fw=setup["kp"],
         **cfg,
     )
     entity_cfg = EntityCfg(
-        spec_fn=lambda: Pendulum(
-            {"mass": 0.2, "arm_mass": 0.01, "length": 0.15}
-        ).build_spec("joint"),
+        spec_fn=lambda: Pendulum(setup).build_spec("joint"),
         articulation=EntityArticulationInfoCfg(actuators=(actuator_cfg,)),
     )
     scene = Scene(
@@ -132,13 +130,30 @@ def step(scene, sim, robot, target, steps):
         scene.update(dt=0.005)
 
 
-def test_actuator_tracks_its_target():
-    scene, sim, robot, _ = make_scene(3)
-    target = torch.tensor([[0.5], [-0.3], [0.0]], device=DEVICE)
-    step(scene, sim, robot, target, 400)
-    np.testing.assert_allclose(
-        robot.data.joint_pos.cpu().numpy(), target.cpu().numpy(), atol=0.05
-    )
+@pytest.mark.parametrize("motor", DC_MOTORS)
+def test_actuator_tracks_its_target(motor):
+    # Each environment settles where the reference simulator does (a
+    # proportional loop leaves a static error against gravity)
+    from bam import simulate
+
+    from conftest import motor_log, motor_model
+
+    targets = [0.5, -0.3, 0.0]
+    scene, sim, robot, _ = make_scene(len(targets), motor)
+    step(scene, sim, robot, torch.tensor([[t] for t in targets], device=DEVICE), 400)
+    positions = robot.data.joint_pos[:, 0].cpu().numpy()
+
+    for target, position in zip(targets, positions):
+        log = motor_log(motor, "nothing", 2.0)
+        for entry in log["entries"]:
+            entry["goal_position"] = target
+            entry["torque_enable"] = True
+        model = motor_model(motor)
+        model.command_delay.value = 0.0
+        reference, _, _ = simulate.Simulator(model).rollout_log(
+            log, simulate_control=True
+        )
+        assert position == pytest.approx(reference[-1], abs=0.015)
 
 
 def test_partial_reset_reseeds_the_firmware_target():

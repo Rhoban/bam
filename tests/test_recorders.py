@@ -109,25 +109,80 @@ def test_feetech_recorder_requires_vin(tmp_path, monkeypatch, servo):
         )  # fmt: skip
 
 
-def test_dynamixel_xl330_recorder(tmp_path, monkeypatch, servo):
+IDENTIFICATION_TRAJECTORIES = ["sin_sin", "lift_and_drop", "up_and_down", "sin_time_square"]
+
+
+def record_xl330(monkeypatch, servo, logdir, motor, trajectory, kp=400, mass=0.1):
     monkeypatch.setitem(sys.modules, "rustypot", fake_hardware.fake_rustypot(servo)["rustypot"])
-    raw = tmp_path / "raw"
-    raw.mkdir()
     run_module(
         monkeypatch, "bam.dynamixel.record",
-        "--mass", "0.1", "--arm-mass", "0.01", "--length", "0.1", "--vin", "7.5",
-        "--logdir", str(raw), "--trajectory", "up_and_down", "--motor", "xl330",
-        "--kp", "400", "--port", "/dev/fake",
+        "--mass", str(mass), "--arm-mass", "0.01", "--length", "0.1", "--vin", "7.5",
+        "--logdir", str(logdir), "--trajectory", trajectory, "--motor", motor,
+        "--kp", str(kp), "--port", "/dev/fake",
     )  # fmt: skip
+
+
+@pytest.mark.parametrize("motor", ["xl330", "xl330i"])
+@pytest.mark.parametrize("trajectory", IDENTIFICATION_TRAJECTORIES)
+def test_dynamixel_xl330_recorder(tmp_path, monkeypatch, servo, motor, trajectory):
+    # The XL330 (position and current-based position modes) goes through rustypot
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    record_xl330(monkeypatch, servo, raw, motor, trajectory)
     assert servo.port == "/dev/fake" and servo.kp == 400
     log = recorded_log(raw)
-    assert log["vin"] == 7.5 and log["arm-mass"] == 0.01
-    check_entries(log, "up_and_down")
+    assert (log["vin"], log["arm-mass"], log["motor"]) == (7.5, 0.01, motor)
+    if trajectory != "sin_time_square":  # too fast for the fake servo's lag
+        check_entries(log, trajectory)
     assert not servo.torque
 
     log = check_pipeline(tmp_path, monkeypatch, raw, "xl330")
     # Logs reads the hyphenated arm mass written by this recorder
     assert log["arm_mass"] == 0.01
+
+
+def test_xl330_identification_end_to_end(tmp_path, monkeypatch, clock):
+    # Record a small XL330 session on fake hardware, process it, fit a model and
+    # score it: the whole identification pipeline of the documentation
+    pytest.importorskip("optuna")
+    import subprocess
+
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    for kp in (100, 400):
+        for trajectory in IDENTIFICATION_TRAJECTORIES:
+            # The recorder names its file after the wall-clock second: record
+            # each run in its own directory, then gather them
+            run_dir = tmp_path / f"{trajectory}_{kp}"
+            run_dir.mkdir()
+            servo = fake_hardware.FakeServo(clock)
+            record_xl330(monkeypatch, servo, run_dir, "xl330", trajectory, kp=kp)
+            (path,) = run_dir.glob("*.json")
+            path.rename(raw / f"{trajectory}_{kp}.json")
+    assert len(list(raw.glob("*.json"))) == 8
+
+    processed = tmp_path / "processed"
+    processed.mkdir()
+    run_module(monkeypatch, "bam.process", "--raw", str(raw), "--logdir", str(processed))
+
+    def run(*args):
+        result = subprocess.run(
+            [sys.executable, "-m", *args], cwd=tmp_path, capture_output=True, text=True
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    params = tmp_path / "params.json"
+    run(
+        "bam.fit", "--logdir", str(processed), "--actuator", "xl330", "--model", "m1",
+        "--trials", "20", "--validation_kp", "100", "--output", str(params),
+    )  # fmt: skip
+    assert json.load(open(params))["actuator"] == "xl330"
+    run(
+        "bam.mae", "--params", str(params), "--logdir", str(processed),
+        "--json", str(tmp_path / "mae.json"),
+    )  # fmt: skip
+    mae = json.load(open(tmp_path / "mae.json"))["params"]
+    assert len(mae["per_log"]) == 8 and np.isfinite(mae["mean"])
 
 
 @pytest.mark.parametrize(

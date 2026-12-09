@@ -11,7 +11,7 @@ from bam.model import load_model
 from bam.testbench import Pendulum
 from bam.trajectory import trajectories
 
-from conftest import make_log
+from conftest import MOTORS, make_log, motor_log, motor_model
 
 
 def test_fractional_delay_shift():
@@ -48,47 +48,70 @@ def test_trajectory_is_defined_over_its_duration(name):
         assert isinstance(bool(enable), bool)
 
 
-def test_holding_still_at_the_bottom():
+@pytest.mark.parametrize("motor", MOTORS)
+def test_holding_still_at_the_bottom(motor):
     # A pendulum at rest at the bottom with its goal there stays there
-    model = load_model(motor_name="mx64", model="m6")
-    log = make_log("nothing", 1.0, 0.5, 0.05, 0.15, kp=32.0)
+    model = motor_model(motor)
+    log = motor_log(motor, "nothing", 1.0)
     for entry in log["entries"]:
         entry["torque_enable"] = True
     positions, _, _ = simulate.Simulator(model).rollout_log(log, simulate_control=True)
     assert np.max(np.abs(positions)) < 1e-6
 
 
-def test_tracks_a_slow_goal():
-    model = load_model(motor_name="mx64", model="m6")
-    log = make_log("up_and_down", 3.0, 0.5, 0.05, 0.15, kp=32.0)
-    positions, _, _ = simulate.Simulator(model).rollout_log(log, simulate_control=True)
-    goals = [e["goal_position"] for e in log["entries"]]
-    assert np.mean(np.abs(np.array(positions) - goals)) < 0.05
+@pytest.mark.parametrize("motor", MOTORS)
+def test_tracks_a_slow_goal(motor):
+    # The firmware loops are proportional: gravity leaves a static error, which
+    # shrinks when the gain grows
+    def tracking(kp_factor):
+        model = motor_model(motor)
+        log = motor_log(motor, "up_and_down", 3.0)
+        log["kp"] = model.actuator.kp * kp_factor
+        positions, _, _ = simulate.Simulator(model).rollout_log(
+            log, simulate_control=True
+        )
+        goals = np.array([e["goal_position"] for e in log["entries"]])
+        return np.array(positions), goals
+
+    positions, goals = tracking(1.0)
+    # At the top (3 s, goal pi/2), the arm went most of the way, without a large
+    # overshoot
+    assert 0.5 * goals[-1] < positions[-1] < goals[-1] + 0.05
+    error = np.mean(np.abs(positions - goals))
+    stiffer, _ = tracking(2.0)
+    assert np.mean(np.abs(stiffer - goals)) < error
 
 
-def test_falls_when_torque_is_off():
-    model = load_model(motor_name="mx64", model="m1")
-    log = make_log("nothing", 1.0, 0.5, 0.05, 0.15, kp=32.0)
+@pytest.mark.parametrize("motor", MOTORS)
+def test_falls_when_torque_is_off(motor):
+    model = motor_model(motor, "m1")
+    log = motor_log(motor, "nothing", 1.0)
     log["entries"][0]["position"] = 1.0
     positions, _, _ = simulate.Simulator(model).rollout_log(log, simulate_control=True)
     assert positions[-1] < 0.9
 
 
-def test_reset_period_resynchronizes():
-    model = load_model(motor_name="mx64", model="m6")
-    log = make_log("sin_time_square", 2.0, 0.5, 0.05, 0.15, kp=32.0)
+@pytest.mark.parametrize("motor", MOTORS)
+def test_reset_period_resynchronizes(motor):
+    model = motor_model(motor)
+    log = motor_log(motor, "sin_time_square", 2.0)
     positions, _, _ = simulate.Simulator(model).rollout_log(
         log, reset_period=0.1, simulate_control=True
     )
     assert len(positions) == len(log["entries"])
+    # Re-synced to the recorded positions (the goal here), the error stays small
+    goals = [e["goal_position"] for e in log["entries"]]
+    assert np.mean(np.abs(np.array(positions) - goals)) < 0.1
 
 
-def test_batched_rollout_matches_single():
+@pytest.mark.parametrize("motor", MOTORS)
+def test_batched_rollout_matches_single(motor):
     # bam.fit rolls out every log at once, as arrays
-    model = load_model(motor_name="xl330", model="m6")
+    model = motor_model(motor)
+    mass = motor_log(motor, "sin_sin", 0.1)["mass"]
     logs = [
-        make_log("sin_sin", 1.0, mass, 0.01, 0.1, kp=kp)
-        for mass, kp in [(0.05, 400.0), (0.2, 800.0)]
+        motor_log(motor, "sin_sin", 1.0, mass=m, kp=k)
+        for m, k in [(mass, model.actuator.kp), (2 * mass, 2 * model.actuator.kp)]
     ]
     single = [
         simulate.Simulator(model).rollout_log(log, simulate_control=True)[0]
@@ -183,11 +206,12 @@ def test_cubic_interpolation():
     assert cubic_interpolate(keyframes, 10.0) == 0.5
 
 
-def test_command_delay_shifts_the_response():
+@pytest.mark.parametrize("motor", MOTORS)
+def test_command_delay_shifts_the_response(motor):
     # With a command delay, the simulated response is the one without delay,
     # shifted in time
-    model = load_model(motor_name="mx64", model="m1")
-    log = make_log("sin_time_square", 2.0, 0.5, 0.05, 0.15, kp=32.0)
+    model = motor_model(motor, "m1")
+    log = motor_log(motor, "sin_time_square", 2.0)
     model.command_delay.value = 0.0
     base, _, _ = simulate.Simulator(model).rollout_log(log, simulate_control=True)
     model.command_delay.value = 0.05  # 10 steps
@@ -195,10 +219,11 @@ def test_command_delay_shifts_the_response():
     np.testing.assert_allclose(delayed[10:], base[:-10], atol=1e-9)
 
 
-def test_rollout_with_the_recorded_control():
+@pytest.mark.parametrize("motor", MOTORS)
+def test_rollout_with_the_recorded_control(motor):
     # With simulate_control=False, the recorded control signal is replayed
-    model = load_model(motor_name="mx64", model="m1")
-    log = make_log("sin_sin", 1.0, 0.5, 0.05, 0.15, kp=32.0)
+    model = motor_model(motor, "m1")
+    log = motor_log(motor, "sin_sin", 1.0)
     simulated, _, controls = simulate.Simulator(model).rollout_log(
         log, simulate_control=True
     )
