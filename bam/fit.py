@@ -33,7 +33,13 @@ arg_parser.add_argument("--actuator", type=str, required=True)
 arg_parser.add_argument("--model", type=str, required=True)
 arg_parser.add_argument("--trials", type=int, default=100_000)
 arg_parser.add_argument("--workers", type=int, default=1)
-arg_parser.add_argument("--load-study", type=str, default=None)
+arg_parser.add_argument(
+    "--load-study",
+    type=str,
+    default=None,
+    help="Continue a study saved in study.db (studies are saved there when "
+    "--workers is above 1, and their name is printed at the start)",
+)
 arg_parser.add_argument("--reset_period", default=None, type=float)
 arg_parser.add_argument("--wandb", action="store_true")
 arg_parser.add_argument("--set", type=str, default="")
@@ -217,10 +223,13 @@ if args.eval:
     model = load_model(params_json_filename)
     print(f"Score: {compute_scores(model, logs)}")
 else:
-    study_name = f"study_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    study_name = args.load_study or f"study_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
 
-    # Study URL (when multiple workers are used)
+    # Study URL (when multiple workers are used, or a study is continued)
     study_url = f"sqlite:///study.db"
+    use_storage = args.workers > 1 or args.load_study is not None
+    if use_storage:
+        print(f"Study {study_name} in {study_url}")
     # study_url = f"mysql://root:root@127.0.0.1:6033/optuna"
 
     if args.method == "cmaes":
@@ -236,7 +245,7 @@ else:
         raise ValueError(f"Unknown method: {args.method}")
 
     def optuna_run(enable_monitoring=True):
-        if args.workers > 1:
+        if use_storage:
             study = optuna.load_study(
                 study_name=study_name, storage=study_url, sampler=sampler
             )
@@ -249,15 +258,21 @@ else:
         study.optimize(objective, n_trials=args.trials, n_jobs=1, callbacks=callbacks)
         return study
 
-    if args.workers > 1:
+    if args.workers > 1 and args.load_study is None:
         optuna.create_study(study_name=study_name, storage=study_url, sampler=sampler)
 
     # Running the other workers
+    workers = []
     for k in range(args.workers - 1):
         p = Process(target=optuna_run, args=(False,))
         p.start()
+        workers.append(p)
 
     study = optuna_run(True)
+
+    # Wait for the other workers, so that their trials are in the final result
+    for p in workers:
+        p.join()
 
     # The monitor saves the best parameters at most every 0.2 s: save the final
     # ones, which may have been found since
