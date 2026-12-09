@@ -108,3 +108,23 @@ def test_load_log_sets_firmware_settings():
     model.actuator.load_log(make_log("sin_sin", 0.1, 0.1, 0.0, 0.1, kp=12.0, vin=11.0))
     assert model.actuator.kp == 12.0
     assert model.actuator.vin == 11.0
+
+
+def test_to_mujoco_includes_the_identified_gain_ratio():
+    from bam.model import load_model
+    from bam.to_mujoco import to_mujoco
+
+    model = load_model(motor_name="waveshare_st3025", model="m1")
+    act = model.actuator
+    act.load_log(make_log("sin_sin", 0.1, 0.1, 0.0, 0.1, kp=16.0, vin=12.0))
+    expected = (
+        act.error_gain
+        * model.error_gain_ratio.value
+        * 16.0
+        * 12.0
+        * act.max_pwm
+        * model.kt.value
+        / model.R.value
+    )
+    assert model.error_gain_ratio.value != 1.0
+    assert to_mujoco(act)["kp"] == pytest.approx(expected)
