@@ -51,6 +51,10 @@ class MujocoController:
 
         self.dofs = []
         self.q_target = np.zeros(len(self.actuator))
+        # Whether the actuators are powered. When False, the torque is still
+        # computed by the actuator (some H-bridges brake the motor when torque is
+        # off), as in the reference simulator
+        self.torque_enable = True
         # Control signal computed by the last update(), and internal state of the
         # actuator control law. Both are kept per controller, since several
         # controllers may share the same Model (see Actuator.stateful and reset())
@@ -168,7 +172,7 @@ class MujocoController:
         self.control = control
 
         # Computing the applied torque
-        torque = act.compute_torque(control, True, q, dq)
+        torque = act.compute_torque(control, self.torque_enable, q, dq)
 
         # Restore original vin
         if self.vin_drop_resistance is not None:
@@ -337,8 +341,9 @@ class Simulator:
 
         :param goal_position: Target joint angle(s) [rad], scalar or per-environment.
         :param torque_enable: Whether the actuator is powered (scalar or per-env).
-            When ``False`` the applied torque is zeroed and only gravity and
-            friction act.
+            When ``False`` the actuator computes the torque it applies unpowered
+            (zero for most of them, a braking torque for some), as in the
+            reference simulator.
         :param dt: Timestep [s].
         """
         goal_position = np.broadcast_to(
@@ -352,9 +357,8 @@ class Simulator:
         for i, (mujoco_model, mujoco_data, controller) in enumerate(self.instances):
             mujoco_model.opt.timestep = dt
             controller.set_q_target(self.actuator, goal_position[i])
+            controller.torque_enable = bool(torque_enable[i])
             controller.update()
-            if not torque_enable[i]:
-                mujoco_data.ctrl[controller.act_indexes] = 0.0
             mujoco.mj_step(mujoco_model, mujoco_data)
 
         self.t += dt

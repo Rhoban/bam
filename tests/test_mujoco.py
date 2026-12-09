@@ -81,11 +81,6 @@ class BrakingActuator(type(load_model(motor_name="mx64", model="m1").actuator)):
         return powered * torque_enable + braking * (1 - torque_enable)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="MuJoCo zeroes the torque when torque is off instead of calling "
-    "compute_torque, so actuators that brake fall freely",
-)
 def test_mujoco_lets_the_actuator_handle_torque_off():
     from bam import simulate
     from bam.model import models

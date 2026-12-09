@@ -245,6 +245,11 @@ class BamActuator(Actuator):
         self.vin_drop_resistance: torch.Tensor | None = None
         self.friction_scale: torch.Tensor | None = None
 
+        # (N, 1) — whether each environment's actuators are powered. When False
+        # the BAM actuator computes the torque it applies unpowered (zero for most
+        # of them, a braking torque for some), as in the reference simulator.
+        self.torque_enable: torch.Tensor | None = None
+
         self.kp_scale: torch.Tensor | None = None
         self.kd_scale: torch.Tensor | None = None
         self.default_kp_scale: torch.Tensor | None = None
@@ -363,6 +368,7 @@ class BamActuator(Actuator):
         self._num_envs = num_envs
         self._friction_fields_checked = False
         num_joints = len(self._dof_ids)
+        self.torque_enable = torch.ones(num_envs, 1, dtype=torch.bool, device=device)
         self.kp_scale = torch.ones(num_envs, 1, dtype=torch.float32, device=device)
         self.kd_scale = torch.ones(num_envs, 1, dtype=torch.float32, device=device)
         self.default_kp_scale = self.kp_scale.clone()
@@ -714,12 +720,15 @@ class BamActuator(Actuator):
         # (motor-torque back-EMF) use the velocity solely in that term, so
         # feeding them a scaled velocity applies kd_scale consistently. The
         # firmware current limit is modelled inside compute_control as a
-        # duty-cycle constraint (torque_enable handled by the Simulator).
+        # duty-cycle constraint. Unpowered environments (self.torque_enable)
+        # get the torque the actuator applies when torque is off.
         scaled_vel = vel * self.kd_scale
         control = act.compute_control(
             cmd.position_target, cmd.pos, scaled_vel, self._dt
         )
-        motor_torque = act.compute_torque(control, True, cmd.pos, scaled_vel)
+        motor_torque = act.compute_torque(
+            control, self.torque_enable, cmd.pos, scaled_vel
+        )
 
         # ── 3. External torque (gravity + Coriolis + constraints) ─────────────
         # The external load on the gearbox is the gravity/Coriolis bias plus the
@@ -955,17 +964,12 @@ class Simulator:
 
             goal = torch.as_tensor(goals[k], dtype=f32, device=dev).unsqueeze(1)
             entity.set_joint_position_target(goal)
+            # Where the log has torque disabled, the actuator computes the torque
+            # it applies unpowered, as in the reference simulator
+            bam_act.torque_enable[:] = torch.as_tensor(
+                torque_en[k], device=dev
+            ).unsqueeze(1)
             scene.write_data_to_sim()
-
-            # Zero the applied torque where the log has torque disabled.
-            te = torque_en[k]
-            if not te.all():
-                off = np.nonzero(~te)[0]
-                off_ids = torch.as_tensor(off, dtype=torch.long, device=dev)
-                zeros = torch.zeros(
-                    (off_ids.numel(), ctrl_ids.numel()), dtype=f32, device=dev
-                )
-                entity.write_ctrl_to_sim(zeros, env_ids=off_ids)
 
             controls[k] = sim.data.ctrl[:, ctrl_ids][:, 0].detach().cpu().numpy()
 
