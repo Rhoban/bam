@@ -21,7 +21,6 @@ import json
 from pathlib import Path
 
 import numpy as np
-import matplotlib.pyplot as plt
 
 from bam.logs import Logs
 from bam.model import load_model
@@ -172,6 +171,9 @@ if args.json is not None:
 
 
 # ── Box plot ──────────────────────────────────────────────────────────────────
+# Imported here, so that --json does not require matplotlib
+import matplotlib.pyplot as plt  # noqa: E402
+
 labels = list(results.keys())
 per_log = [np.array(results[k]["per_log"]) * 1000 for k in labels]  # → mrad
 means = np.array([results[k]["mean"] for k in labels]) * 1000

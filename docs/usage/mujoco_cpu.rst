@@ -57,6 +57,18 @@ servos:
 
    model = load_model("path/to/params.json")
 
+Firmware settings
+-----------------
+
+The parameter JSON does not store the firmware P-gain nor the supply voltage:
+the model uses the defaults of the actuator class (for instance a P-gain of 32
+and 12 V for ``feetech_sts3215_12V``). Set them to the values of your robot:
+
+.. code-block:: python
+
+   model.actuator.kp = 16     # firmware P-gain, as configured on the servos
+   model.actuator.vin = 12.0  # supply voltage [V]
+
 XML setup
 ---------
 
@@ -105,6 +117,7 @@ before every ``mj_step``:
 .. code-block:: python
 
    mujoco.mj_resetData(mj_model, mj_data)
+   controller.reset()
 
    joint_names = ["joint_1", ..., "joint_n"]
    target_angles = [...]
@@ -230,9 +243,7 @@ The config file has the following structure:
             "friction_viscous": 0.011691602145974832,
             "model": "m1",
             "actuator": "mx64"
-         },
-         "error_gain": 1.0,
-         "max_pwm": 885
+         }
       },
       "leg": {
          "dofs": ["hip", "knee", "ankle"],
@@ -244,11 +255,15 @@ The config file has the following structure:
             "friction_viscous": 0.03520238029013507,
             "model": "m1",
             "actuator": "mx106"
-         },
-         "error_gain": 1.0,
-         "max_pwm": 885
+         }
       }
    }
+
+``model`` is the content of a parameter file. The firmware constants calibrated
+for each actuator (``error_gain``, the duty cycle per unit of ``kp`` times the
+position error, and ``max_pwm``, the maximum duty cycle between 0 and 1) are
+used unless a group overrides them with its own ``error_gain`` and ``max_pwm``
+keys.
 
 ``controllers`` is a dict keyed by group name; ``dof_to_controller`` maps each
 DOF name back to its group.

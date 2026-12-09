@@ -7,7 +7,7 @@ name = "better-actuator-models"
 version = "1.0.4"
 description = "BAM: Better Actuator Models is a Python library dedicated to the identification and simulation of advanced actuator models."
 readme = "README.md"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.10"
 license = "Apache-2.0"
 authors = [
     { name = "Marc Duclusaud" },
@@ -16,6 +16,11 @@ authors = [
 keywords = ["robot", "robotics", "actuator", "simulation", "friction"]
 classifiers = [
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Operating System :: OS Independent",
 ]
 dependencies = [
@@ -26,7 +31,8 @@ dependencies = [
 [project.optional-dependencies]
 # Use identified models in a MuJoCo (CPU) simulation.
 mujoco = [
-    "mujoco",
+    # MjSpec with spec.option, used to build the test bench (tested from 3.2.5)
+    "mujoco>=3.2.5",
 ]
 # Use identified models in MuJoCo Warp via mjlab (GPU).
 mjlab = [
@@ -36,15 +42,19 @@ mjlab = [
 ]
 # Identify your own motors: hardware drivers, optimization, logging, plotting.
 identification = [
-    "zmq",
-    "protobuf>=3.20,<4.0",
+    "pyzmq",
+    # Only for the eRob recorder: regenerate bam/erob/etherban_pb2.py with
+    # bam/erob/generate_protobuf.sh if it was generated with protoc 3.x
+    "protobuf>=3.20",
     "dynamixel_sdk",
     "rustypot>=1.5.0",
     "optuna",
     "cmaes",
     "wandb",
     "matplotlib",
-    "PyQt5"
+    "PyQt5",
+    # Spoken announcements of the all_record scripts (--speak)
+    "gTTS",
 ]
 # Everything at once.
 all = [
@@ -61,9 +71,12 @@ include = ["bam*"]
 [tool.setuptools.package-data]
 bam = ["params/**/*.json"]
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
 [tool.ruff]
 line-length = 88
-target-version = "py312"
+target-version = "py310"
 extend-exclude = ["docs/_build"]
 
 [tool.ruff.format]
