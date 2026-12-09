@@ -188,3 +188,96 @@ def test_unpowered_environments_apply_no_torque():
     step(scene, sim, robot, torch.full((2, 1), 1.0, device=DEVICE), 5)
     ctrl = sim.data.ctrl[:, actuator.ctrl_ids].cpu().numpy()
     assert abs(ctrl[0, 0]) > 0 and ctrl[1, 0] == 0
+
+
+@pytest.mark.parametrize("params", ["feetech_sts3215_12V/m6.json", "mx64/m6.json"])
+def test_simulator_reset_period_matches_reference(params):
+    from bam import simulate
+    from bam.mjlab import Simulator
+
+    from conftest import golden_logs
+
+    log = golden_logs(params)["sin_time_square"]
+    for entry, t in zip(log["entries"], range(len(log["entries"]))):
+        entry["position"] = 0.3 * np.sin(t * 0.01)  # a recording to re-sync to
+    reference, _, _ = simulate.Simulator(load_model(str(PARAMS_ROOT / params))).rollout_log(
+        log, reset_period=0.5, simulate_control=True
+    )
+    positions, _, _ = Simulator(
+        str(PARAMS_ROOT / params), command_delay=True, device=DEVICE
+    ).rollout_log(log, reset_period=0.5)
+    assert np.mean(np.abs(np.array(positions) - np.array(reference))) < DEFAULT_TOLERANCE
+
+
+def test_simulator_rejects_logs_with_different_timesteps():
+    from bam.mjlab import Simulator
+
+    from conftest import make_log
+
+    simulator = Simulator(str(PARAMS_ROOT / "xl330/m1.json"), device=DEVICE)
+    logs = [
+        make_log("sin_sin", 0.5, 0.1, 0.0, 0.1, kp=400.0, dt=dt) for dt in (0.005, 0.01)
+    ]
+    with pytest.raises(ValueError):
+        simulator.rollout_logs(logs)
+    assert simulator.rollout_logs([]) == ([], [], [])
+
+
+def test_voltage_drop_lowers_the_torque():
+    def torque(**cfg):
+        scene, sim, robot, actuator = make_scene(1, **cfg)
+        step(scene, sim, robot, torch.full((1, 1), 1.5, device=DEVICE), 3)
+        return abs(sim.data.ctrl[0, actuator.ctrl_ids].item())
+
+    assert torque(vin_drop_resistance_range=(5.0, 5.0)) < torque()
+
+
+def test_profile_acceleration_from_the_config():
+    from bam.feetech.actuator import STS3215Actuator
+
+    acceleration = STS3215Actuator.register_acceleration(254, 254)
+    scene, sim, robot, actuator = make_scene(1, profile_acceleration=acceleration)
+    assert actuator._bam_model.actuator.profile_acceleration == acceleration
+    step(scene, sim, robot, torch.full((1, 1), 1.0, device=DEVICE), 10)
+    # The firmware target accelerates at the profile acceleration from rest:
+    # after 10 steps of 5 ms it is near a * t^2 / 2
+    target = actuator._bam_model.actuator.q_target_smooth[0, 0].item()
+    assert target == pytest.approx(acceleration * 0.05**2 / 2, rel=0.25)
+
+
+def test_profile_acceleration_on_an_actuator_without_profile():
+    from bam.mjlab import BamActuatorCfg
+
+    with pytest.raises(NotImplementedError):
+        cfg = BamActuatorCfg(
+            motor_name="xl330", model="m1", target_names_expr=(r".*",),
+            profile_acceleration=10.0,
+        )  # fmt: skip
+        cfg.build(None, [], [])
+
+
+def test_joint_without_actuator_in_the_xml():
+    # A joint that has no actuator in the model gets a motor actuator
+    import mujoco
+
+    from bam.mjlab import BamActuatorCfg
+    from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
+    from mjlab.scene import Scene, SceneCfg
+
+    def spec():
+        s = mujoco.MjSpec.from_string(
+            "<mujoco><worldbody><body><joint name='free_joint' axis='1 0 0'/>"
+            "<geom size='.05' mass='0.2' pos='0 0 -0.1'/></body></worldbody></mujoco>"
+        )
+        return s
+
+    cfg = BamActuatorCfg(motor_name="xl330", model="m1", target_names_expr=(r".*",))
+    entity = EntityCfg(
+        spec_fn=spec, articulation=EntityArticulationInfoCfg(actuators=(cfg,))
+    )
+    scene = Scene(SceneCfg(num_envs=1, terrain=None, entities={"r": entity}), DEVICE)
+    mj_model = scene.compile()
+    assert mj_model.nu == 1
+    assert mj_model.dof_armature[0] == pytest.approx(
+        load_model(motor_name="xl330", model="m1").armature.value
+    )
