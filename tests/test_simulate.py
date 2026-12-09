@@ -130,7 +130,6 @@ def test_logs_default_arm_mass(tmp_path):
     assert masses == [0.0, 0.02]
 
 
-@pytest.mark.xfail(strict=True, reason="Steps returns None after its duration")
 def test_trajectories_hold_after_their_duration():
     for name, trajectory in trajectories.items():
         angle, _ = trajectory(trajectory.duration + 1.0)
@@ -153,8 +152,4 @@ def test_recording_scripts_use_known_trajectories():
             ):
                 names = ast.literal_eval(node.value)
                 unknown = set(names) - set(trajectories)
-                if script.parent.name == "feetech":
-                    # Known bug: "brutal" no longer exists
-                    assert unknown == {"brutal"}
-                else:
-                    assert not unknown, f"{script}: {unknown}"
+                assert not unknown, f"{script}: {unknown}"

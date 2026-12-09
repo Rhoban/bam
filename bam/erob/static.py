@@ -11,7 +11,7 @@ import time
 import datetime
 import os
 import argparse
-import erob.etherban as etherban
+import bam.erob.etherban as etherban
 
 arg_parser = argparse.ArgumentParser()
 arg_parser.add_argument("--mass", type=float, required=True)
