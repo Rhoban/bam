@@ -65,7 +65,12 @@ if args.motor in _XL330_MOTORS:
         c.write_torque_enable(ID, torque_enable)
         c.write_position_p_gain(ID, args.kp)
 else:
-    dxl = DynamixelActuatorV1(args.port)
+    # The XL-320 only speaks protocol 2.0, with its own control table; the MX
+    # series use protocol 1.0. Both drivers have the same methods.
+    if args.motor == "xl320":
+        dxl = DynamixelXL320(args.port)
+    else:
+        dxl = DynamixelActuatorV1(args.port)
 
     start = time.time()
     while time.time() - start < 1.0:

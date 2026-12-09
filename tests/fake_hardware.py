@@ -158,29 +158,45 @@ class FakePortHandler:
 
 
 def fake_packet_handler(servo):
-    """A PacketHandler class answering with the state of servo, encoded as in the
-    MX control table (protocol 1.0)."""
+    """A PacketHandler class answering with the state of servo, encoded as in
+    the control table of the MX series (protocol 1.0) or of the XL-320
+    (protocol 2.0)."""
 
     class FakePacketHandler:
         def __init__(self, protocol):
             servo.protocol = protocol
 
+        @property
+        def xl320(self):
+            return servo.protocol == 2.0
+
         def write1ByteTxOnly(self, port, id, address, value):
             servo.update()
-            if address == 24:  # torque enable
+            if address == 24:  # torque enable, same address on both
                 servo.torque = bool(value)
+            elif self.xl320 and address == 29:  # P gain
+                servo.kp = value
 
         def write2ByteTxOnly(self, port, id, address, value):
             servo.update()
-            if address == 30:  # goal position, 12 bits
+            if address == 30 and self.xl320:  # goal, 10 bits over 300 degrees
+                servo.goal = (value - 512) * math.radians(300) / 1023
+            elif address == 30:  # goal, 12 bits over a turn
                 servo.goal = 2 * math.pi * (value / 4096 - 0.5)
-            elif address == 28:  # P gain
+            elif address == 28 and not self.xl320:  # P gain
                 servo.kp = value
 
         def readTxRx(self, port, id, address, length):
             servo.update()
-            raw = round(4096 * (servo.position / (2 * math.pi) + 0.5))
-            rpm = servo.speed * 60 / (2 * math.pi) / 0.11
+            if self.xl320 and address == 45:  # voltage, temperature
+                return [74, 30][:length], 0, 0
+            if self.xl320:
+                raw = round(servo.position * 1023 / math.radians(300) + 512)
+                unit = 0.111
+            else:
+                raw = round(4096 * (servo.position / (2 * math.pi) + 0.5))
+                unit = 0.11
+            rpm = servo.speed * 60 / (2 * math.pi) / unit
             speed = min(1023, round(abs(rpm))) + (1024 if rpm < 0 else 0)
             data = [raw & 0xFF, raw >> 8, speed & 0xFF, speed >> 8, 0, 0, 120, 30]
             return data[:length], 0, 0

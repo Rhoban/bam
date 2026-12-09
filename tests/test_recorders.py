@@ -130,7 +130,12 @@ def test_dynamixel_xl330_recorder(tmp_path, monkeypatch, servo):
     assert log["arm_mass"] == 0.01
 
 
-def test_dynamixel_mx_recorder(tmp_path, monkeypatch, servo):
+@pytest.mark.parametrize(
+    "motor, protocol, volts", [("mx64", 1.0, 12.0), ("xl320", 2.0, 7.4)]
+)
+def test_dynamixel_recorder(tmp_path, monkeypatch, servo, motor, protocol, volts):
+    # The MX series speak protocol 1.0, the XL-320 protocol 2.0 with its own
+    # control table
     pytest.importorskip("dynamixel_sdk")
     from bam.dynamixel import dynamixel
 
@@ -141,16 +146,16 @@ def test_dynamixel_mx_recorder(tmp_path, monkeypatch, servo):
     raw.mkdir()
     run_module(
         monkeypatch, "bam.dynamixel.record",
-        "--mass", "0.5", "--arm-mass", "0.05", "--length", "0.15", "--vin", "15",
-        "--logdir", str(raw), "--trajectory", "up_and_down", "--motor", "mx64",
-        "--kp", "32",
+        "--mass", "0.2", "--arm-mass", "0.02", "--length", "0.15", "--vin", "7.5",
+        "--logdir", str(raw), "--trajectory", "up_and_down", "--motor", motor,
+        "--kp", "16",
     )  # fmt: skip
-    assert servo.protocol == 1.0 and servo.kp == 32
+    assert servo.protocol == protocol and servo.kp == 16
     log = recorded_log(raw)
     check_entries(log, "up_and_down")
-    assert log["entries"][0]["input_volts"] == 12.0
+    assert log["entries"][0]["input_volts"] == volts
     assert not servo.torque
-    check_pipeline(tmp_path, monkeypatch, raw, "mx64")
+    check_pipeline(tmp_path, monkeypatch, raw, motor)
 
 
 def test_erob_recorder(tmp_path, monkeypatch, servo):
