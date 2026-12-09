@@ -153,3 +153,13 @@ def test_recording_scripts_use_known_trajectories():
                 names = ast.literal_eval(node.value)
                 unknown = set(names) - set(trajectories)
                 assert not unknown, f"{script}: {unknown}"
+
+
+def test_message_die_exits_with_an_error(capsys):
+    from bam import message
+
+    with pytest.raises(SystemExit) as exit_info:
+        message.die("something went wrong")
+    assert exit_info.value.code == 1
+    out = capsys.readouterr().out
+    assert "something went wrong" in out and "None" not in out
