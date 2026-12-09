@@ -160,13 +160,20 @@ Each recording produces one JSON file:
 Entries are logged at the firmware's native rate, which is not necessarily
 constant. The processing step resamples them to a fixed timestep.
 
-For the Feetech STS3215, the registers of the firmware acceleration profile
-can be added to a log: ``"acceleration"`` (address 41),
-``"maximum_acceleration"`` (address 85) and optionally
-``"acceleration_multiplier"`` (address 86), with the values in effect during
-the recording. When the first two are present the profile is simulated with
+For the Feetech STS3215, a log can also hold the registers of the firmware
+acceleration profile, with the values in effect during the recording:
+``"acceleration"`` (address 41), ``"maximum_acceleration"`` (address 85) and
+optionally ``"acceleration_multiplier"`` (address 86).
+``bam.feetech.record`` reads the first two from the servo before each
+recording and stores them. When they are present the profile is simulated with
 these values (see :ref:`sts3215-acceleration-profile`); without them it is not
 modelled. Either all the logs of a directory should provide them, or none.
+
+.. note::
+
+   The recorder stores the registers as read from the servo. A new value of
+   register 85 only takes effect once register 41 is written, so write 85
+   first, then 41, before recording.
 
 Checking jitter
 ---------------

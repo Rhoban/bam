@@ -68,12 +68,19 @@ while time.time() - start < 1.0:
     # motor.kp = args.kp
 
 
+# Registers of the firmware acceleration profile (addresses 41 and 85), as they
+# are during the recording: they are stored in the log
+acceleration = int(io.get_acceleration([1])[0])
+maximum_acceleration = int(io.get_maximum_acceleration([1])[0])
+
 start = time.time()
 data = {
     "mass": args.mass,
     "length": args.length,
     "kp": args.kp,
     "vin": args.vin,
+    "acceleration": acceleration,
+    "maximum_acceleration": maximum_acceleration,
     "motor": args.motor,
     "trajectory": args.trajectory,
     "entries": [],
