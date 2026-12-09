@@ -97,7 +97,8 @@ that motor.
         `raw data <https://github.com/T-K-233/bam/releases/download/sts3215-12v-bam-data-v1/feetech_sts3215_12V_raw.zip>`__).
         Identified with the firmware acceleration profile disabled (register 85,
         then register 41, set to 0 after each power-up). Some software, such as
-        LeRobot, enables it by default, which this model does not account for.
+        LeRobot, enables it by default, which this model does not account for
+        unless the profile is enabled, see :ref:`sts3215-acceleration-profile`.
       - .. raw:: html
 
            <a class="sd-btn sd-btn-outline-primary motor-btn" href="mujoco_cpu.html?motor=feetech_sts3215_12V">Use in MuJoCo</a>
@@ -116,3 +117,39 @@ that motor.
 
            <a class="sd-btn sd-btn-outline-primary motor-btn" href="mujoco_cpu.html?motor=waveshare_st3025">Use in MuJoCo</a>
            <a class="sd-btn sd-btn-outline-primary motor-btn" href="mjlab_gpu.html?motor=waveshare_st3025">Use in mjlab</a>
+
+.. _sts3215-acceleration-profile:
+
+STS3215 acceleration profile
+----------------------------
+
+The Feetech STS3215 firmware can limit the acceleration of the internal target
+its position loop follows: the target then reaches the goal in minimum time at
+constant acceleration, braking in time to stop on it, at a velocity that stays
+within the maximum velocity of the model. The acceleration is set by the
+registers of the servo, one register unit being 100 steps/s² (with 4096 steps
+per turn, about 0.153 rad/s²):
+
+- ``Acceleration`` (address 41), limited to ``Maximum_Acceleration`` (address
+  85) when the latter is not 0. The firmware applies this limit when
+  ``Acceleration`` is written, so write 85 first, then 41.
+- An ``Acceleration`` of 0 stands for ``Acceleration_Multiplier`` (address 86)
+  times ``Maximum_Acceleration``. If that is 0 as well, the profile is disabled.
+
+For instance, the factory values (0, 50 and 1) give 50 units, about 7.7 rad/s²,
+and LeRobot writes 254 to registers 85 and 41 on the SO-101, which gives about
+39 rad/s². This was measured on firmware 3.10 at 12 V, for effective values of
+25, 50 and 254 units and for the disabled case; check it on your servo if its
+firmware differs.
+
+The bundled STS3215 parameters do not include the profile, and it is not
+modelled by default. It is a setting of the servo, like ``kp`` and ``vin``, and
+not an identified parameter: nothing is fitted. To enable it, set
+``profile_acceleration`` [rad/s²] on the actuator, using
+:meth:`bam.feetech.actuator.STS3215Actuator.register_acceleration` to convert
+the register values (see :doc:`mujoco_cpu` and :doc:`mjlab_gpu`). During
+identification it is read from each log that provides the register values (see
+:doc:`../identification/acquisition`).
+
+It matters for fast motions (steps, fast sines), where the internal target lags
+the goal. For slow motions the profile changes little.
