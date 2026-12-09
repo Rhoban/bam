@@ -107,15 +107,25 @@ def test_mujoco_lets_the_actuator_handle_torque_off():
     assert gap < TOLERANCE["lift_and_drop"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a pendulum without mass divides by zero in inertial_params",
-)
 def test_pendulum_without_mass():
+    # Logs recorded without load have mass and arm_mass at 0
     total_mass, com_z, inertia = MujocoPendulum(
         {"mass": 0.0, "arm_mass": 0.0, "length": 0.1}
     ).inertial_params()
-    assert np.isfinite(com_z) and inertia > 0
+    assert 0.0 < total_mass < 1e-6 and com_z == 0.0 and inertia > 0
+
+    from conftest import make_log
+
+    log = make_log("sin_time_square", 2.0, 0.0, 0.0, 0.1, kp=8.0)
+    model = load_model(motor_name="feetech_sts3215_12V", model="m6")
+    from bam import simulate
+
+    reference, _, _ = simulate.Simulator(model).rollout_log(log, simulate_control=True)
+    model = load_model(motor_name="feetech_sts3215_12V", model="m6")
+    positions, _, _ = bam_mujoco.Simulator(model, command_delay=True).rollout_log(log)
+    positions = np.array(positions, dtype=float)
+    assert np.all(np.isfinite(positions))
+    assert np.mean(np.abs(positions - np.array(reference))) < DEFAULT_TOLERANCE
 
 
 @pytest.mark.xfail(
