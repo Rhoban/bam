@@ -128,10 +128,6 @@ def test_pendulum_without_mass():
     assert np.mean(np.abs(positions - np.array(reference))) < DEFAULT_TOLERANCE
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="MujocoController calls mj_setConst, which resets qpos to qpos0",
-)
 def test_controller_keeps_the_initial_position():
     model = load_model(motor_name="xl330", model="m6")
     spec = MujocoPendulum({"mass": 0.1, "arm_mass": 0.01, "length": 0.1}).build_spec(

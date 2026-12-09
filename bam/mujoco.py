@@ -79,7 +79,12 @@ class MujocoController:
         self.mujoco_model.dof_armature[self.dof_indexes] = (
             model.actuator.get_extra_inertia()
         )
+        # mj_setConst evaluates the model at qpos0 and leaves qpos there: keep
+        # the state the user may have set before creating the controller
+        qpos = self.mujoco_data.qpos.copy()
         mujoco.mj_setConst(self.mujoco_model, self.mujoco_data)
+        self.mujoco_data.qpos[:] = qpos
+        mujoco.mj_forward(self.mujoco_model, self.mujoco_data)
 
     def reset(self) -> None:
         """Reset the state this controller keeps across updates.
