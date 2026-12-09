@@ -26,11 +26,22 @@ class ErobActuator(Actuator):
         # Maximum current [A]
         self.max_amps = 12.0
 
-        # Maximum input voltage [V]
-        self.max_volts = 48.0
+        # Supply voltage [V]: the eRob models were identified on a stable 48 V
+        # bench supply. It bounds the current the drive can push against the
+        # back-EMF.
+        self.vin = 48.0
 
         # Damping factor
         self.damping = damping
+
+    @property
+    def max_volts(self) -> float:
+        """Former name of :attr:`vin`, kept for compatibility."""
+        return self.vin
+
+    @max_volts.setter
+    def max_volts(self, value: float) -> None:
+        self.vin = value
 
     def initialize(self):
         # Torque constant [Nm/A] or [V/(rad/s)]
@@ -51,6 +62,8 @@ class ErobActuator(Actuator):
         super().load_log(log)
 
         self.kp = log["kp"]
+        if "vin" in log:
+            self.vin = log["vin"]
 
         if "damping" in log:
             self.damping = log["damping"]
@@ -82,7 +95,7 @@ class ErobActuator(Actuator):
         # Computing the torque boundaries given the maximum voltage and the back EMF
         volts_bounded_torque = (
             self.model.kt.value / self.model.R.value
-        ) * self.max_volts
+        ) * self.vin
         emf = (self.model.kt.value**2) * dq / self.model.R.value
 
         min_torque = -volts_bounded_torque - emf

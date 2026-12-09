@@ -18,11 +18,7 @@ from make_golden import rollout  # noqa: E402
 TOLERANCE = {"lift_and_drop": 0.010}
 DEFAULT_TOLERANCE = 0.002
 
-# eRob actuators are not offered in MuJoCo (they have no supply voltage)
-MUJOCO_PARAMS = [p for p in BUNDLED_PARAMS if not p.startswith("erob")]
-
-
-@pytest.mark.parametrize("params", MUJOCO_PARAMS)
+@pytest.mark.parametrize("params", BUNDLED_PARAMS)
 def test_mujoco_matches_reference(params):
     for trajectory, log in golden_logs(params).items():
         reference = rollout(params, log)
