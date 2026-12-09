@@ -49,11 +49,6 @@ def test_process(tmp_path, raw_logs):
     np.testing.assert_allclose(np.diff(times), 0.005)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="bam.fit only saves the best parameters every 0.2 s while running, "
-    "never at the end, so a short fit writes an empty file",
-)
 def test_fit_then_mae(tmp_path, raw_logs):
     pytest.importorskip("optuna")
     pytest.importorskip("wandb")
