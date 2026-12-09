@@ -103,10 +103,10 @@ def test_process_with_repeated_timestamps(tmp_path):
     assert all(np.isfinite(e["position"]) for e in entries)
 
 
-@pytest.mark.skipif(
-    sys.platform == "win32", reason="bam.fit workers need the fork start method"
-)
-def test_fit_with_workers_then_continue_the_study(tmp_path, raw_logs):
+@pytest.mark.parametrize("start_method", ["default", "spawn"])
+def test_fit_with_workers_then_continue_the_study(tmp_path, raw_logs, start_method):
+    # The workers must work with any multiprocessing start method: "spawn" is
+    # the default on macOS and Windows, "forkserver" on Linux since Python 3.14
     pytest.importorskip("optuna")
     import re
 
@@ -114,10 +114,24 @@ def test_fit_with_workers_then_continue_the_study(tmp_path, raw_logs):
     processed.mkdir()
     run("bam.process", "--raw", str(raw_logs), "--logdir", str(processed), cwd=tmp_path)
     common = ["--logdir", str(processed), "--actuator", "sts3215_12v", "--model", "m1"]
-    out = run(
-        "bam.fit", *common, "--trials", "4", "--workers", "2",
-        "--output", str(tmp_path / "a.json"), cwd=tmp_path,
-    )  # fmt: skip
+    fit_args = [*common, "--trials", "4", "--workers", "2",
+                "--output", str(tmp_path / "a.json")]  # fmt: skip
+    if start_method == "default":
+        out = run("bam.fit", *fit_args, cwd=tmp_path)
+    else:
+        code = (
+            "import multiprocessing, sys\n"
+            f"multiprocessing.set_start_method({start_method!r})\n"
+            "import bam.fit\n"
+            "assert bam.fit.worker_context().get_start_method() == 'spawn'\n"
+            "bam.fit.main(sys.argv[1:])\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", code, *fit_args], cwd=tmp_path,
+            capture_output=True, text=True, env=subprocess_env(),
+        )  # fmt: skip
+        assert result.returncode == 0, result.stdout + result.stderr
+        out = result.stdout
     name = re.search(r"Study (study_\S+)", out).group(1)
     assert json.load(open(tmp_path / "a.json"))["model"] == "m1"
 

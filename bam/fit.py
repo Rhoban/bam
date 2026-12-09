@@ -18,6 +18,8 @@ from copy import deepcopy
 import time
 import optuna
 
+wandb = None  # imported by setup() with --wandb
+
 from .logs import Logs
 from .model import models, Model, load_model
 from . import message
@@ -44,27 +46,45 @@ arg_parser.add_argument("--wandb", action="store_true")
 arg_parser.add_argument("--set", type=str, default="")
 arg_parser.add_argument("--validation_kp", type=int, default=0)
 arg_parser.add_argument("--eval", action="store_true")
-args = arg_parser.parse_args()
 
-if args.wandb:
-    # Only needed to log the run, with --wandb
-    import wandb
+# Set by setup(), in the main process and in each worker
+args = None
+params_json_filename = None
+logs = None
+logs_batch = None
+validation_batch = None
 
-# Json params file
-params_json_filename = args.output
-if not params_json_filename.endswith(".json"):
-    params_json_filename = f"output/params_{params_json_filename}.json"
-if not args.eval:
-    json.dump({}, open(params_json_filename, "w"))
 
-logs = Logs(args.logdir)
-if not args.eval and args.validation_kp > 0:
-    validation_logs = logs.split(args.validation_kp)
-    validation_batch = validation_logs.make_batch()
-    print(f"{len(validation_logs.logs)} logs splitted for validation")
-    if len(validation_logs.logs) == 0:
-        raise ValueError("No logs for validation")
-logs_batch = logs.make_batch()
+def setup(argv: list, worker: bool = False) -> None:
+    """Parse the arguments and load the logs.
+
+    The workers call it too: they may run in a fresh interpreter (the "spawn"
+    start method, the default on macOS and Windows), which only has this
+    module, not the state of the main process.
+    """
+    global args, params_json_filename, logs, logs_batch, validation_batch, wandb
+    args = arg_parser.parse_args(argv)
+
+    if args.wandb and not worker:
+        # Only needed to log the run, with --wandb (by the main process)
+        import wandb
+
+    # Json params file
+    params_json_filename = args.output
+    if not params_json_filename.endswith(".json"):
+        params_json_filename = f"output/params_{params_json_filename}.json"
+    if not args.eval and not worker:
+        json.dump({}, open(params_json_filename, "w"))
+
+    logs = Logs(args.logdir)
+    if not args.eval and args.validation_kp > 0:
+        validation_logs = logs.split(args.validation_kp)
+        validation_batch = validation_logs.make_batch()
+        if not worker:
+            print(f"{len(validation_logs.logs)} logs splitted for validation")
+        if len(validation_logs.logs) == 0:
+            raise ValueError("No logs for validation")
+    logs_batch = logs.make_batch()
 
 
 def compute_score(model: Model, log: dict) -> float:
@@ -218,69 +238,97 @@ def monitor(study, trial):
     sys.stdout.flush()
 
 
-if args.eval:
-    model = load_model(params_json_filename)
-    print(f"Score: {compute_scores(model, logs)}")
-else:
-    study_name = args.load_study or f"study_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+STUDY_URL = "sqlite:///study.db"
 
-    # Study URL (when multiple workers are used, or a study is continued)
-    study_url = f"sqlite:///study.db"
-    use_storage = args.workers > 1 or args.load_study is not None
-    if use_storage:
-        print(f"Study {study_name} in {study_url}")
-    # study_url = f"mysql://root:root@127.0.0.1:6033/optuna"
 
+def make_sampler():
     if args.method == "cmaes":
-        sampler = optuna.samplers.CmaEsSampler(
-            # x0=model.get_parameter_values(),
-            restart_strategy="bipop"
-        )
+        return optuna.samplers.CmaEsSampler(restart_strategy="bipop")
     elif args.method == "random":
-        sampler = optuna.samplers.RandomSampler()
+        return optuna.samplers.RandomSampler()
     elif args.method == "nsgaii":
-        sampler = optuna.samplers.NSGAIISampler()
+        return optuna.samplers.NSGAIISampler()
+    raise ValueError(f"Unknown method: {args.method}")
+
+
+def run_optimization(study_name: str | None, enable_monitoring: bool):
+    """Run the trials of this process. With a study name, the study is shared
+    with the other workers through the storage."""
+    sampler = make_sampler()
+    if study_name is not None:
+        study = optuna.load_study(
+            study_name=study_name, storage=STUDY_URL, sampler=sampler
+        )
     else:
-        raise ValueError(f"Unknown method: {args.method}")
+        study = optuna.create_study(sampler=sampler)
+    optuna.logging.set_verbosity(optuna.logging.WARNING)
+    callbacks = [monitor] if enable_monitoring else []
+    study.optimize(objective, n_trials=args.trials, n_jobs=1, callbacks=callbacks)
+    return study
 
-    def optuna_run(enable_monitoring=True):
-        if use_storage:
-            study = optuna.load_study(
-                study_name=study_name, storage=study_url, sampler=sampler
+
+def worker(argv: list, study_name: str) -> None:
+    """Entry point of the other workers (any multiprocessing start method)."""
+    if args is None:
+        # Started in a fresh interpreter ("spawn"): load the logs again. A forked
+        # worker already has them.
+        setup(argv, worker=True)
+    run_optimization(study_name, enable_monitoring=False)
+
+
+def worker_context():
+    """The multiprocessing context to start the workers with.
+
+    On Linux, fork: the workers start at once, with the logs already loaded
+    (since Python 3.14, the default would be "forkserver", which reloads them).
+    Elsewhere, the default of the system ("spawn" on macOS and Windows). A start
+    method set explicitly with multiprocessing.set_start_method is kept.
+    """
+    explicit = multiprocessing.get_start_method(allow_none=True)
+    if explicit is None and sys.platform.startswith("linux"):
+        return multiprocessing.get_context("fork")
+    return multiprocessing.get_context()
+
+
+def main(argv: list | None = None) -> None:
+    if argv is None:
+        argv = sys.argv[1:]
+    setup(argv)
+
+    if args.eval:
+        model = load_model(params_json_filename)
+        print(f"Score: {compute_scores(model, logs)}")
+        return
+
+    # With several workers, or to continue a study, the study is stored in
+    # study.db
+    study_name = None
+    if args.workers > 1 or args.load_study is not None:
+        study_name = args.load_study or (
+            f"study_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+        )
+        print(f"Study {study_name} in {STUDY_URL}")
+        if args.load_study is None:
+            optuna.create_study(
+                study_name=study_name, storage=STUDY_URL, sampler=make_sampler()
             )
-        else:
-            study = optuna.create_study(sampler=sampler)
-        optuna.logging.set_verbosity(optuna.logging.WARNING)
-        callbacks = []
-        if enable_monitoring:
-            callbacks = [monitor]
-        study.optimize(objective, n_trials=args.trials, n_jobs=1, callbacks=callbacks)
-        return study
 
-    # The workers run the optimization defined in this script, which they get by
-    # being forked: with "spawn" (the default on macOS and Windows) or
-    # "forkserver" (the default on Linux since Python 3.14), they would start a
-    # fresh interpreter without it, and die silently
-    if args.workers > 1:
-        if "fork" not in multiprocessing.get_all_start_methods():
-            raise SystemExit("--workers above 1 needs the fork start method (Linux, macOS)")
-        fork = multiprocessing.get_context("fork")
-
-    if args.workers > 1 and args.load_study is None:
-        optuna.create_study(study_name=study_name, storage=study_url, sampler=sampler)
-
-    # Running the other workers
+    # The other workers
     workers = []
+    context = worker_context()
     for k in range(args.workers - 1):
-        p = fork.Process(target=optuna_run, args=(False,))
+        p = context.Process(target=worker, args=(argv, study_name))
         p.start()
         workers.append(p)
 
-    study = optuna_run(True)
+    study = run_optimization(study_name, enable_monitoring=True)
 
     # Wait for the other workers, so that their trials are in the final result
     for p in workers:
         p.join()
+    if study_name is not None:
+        # Reload the study, with the trials of every worker
+        study = optuna.load_study(study_name=study_name, storage=STUDY_URL)
 
     # The monitor saves the best parameters at most every 0.2 s: save the final
     # ones, which may have been found since
@@ -290,3 +338,7 @@ else:
     if args.wandb and wandb_run is not None:
         sync_params_to_files()
         wandb.finish()
+
+
+if __name__ == "__main__":
+    main()
