@@ -80,6 +80,7 @@ class XL320Actuator(VoltageControlledActuator):
 XL330_ENCODER_COUNTS_PER_REV = 4096
 XL330_KP_DIVISOR = 256  # Empirically observed for XL330 (manual mentions 128)
 XL330_PWM_LIMIT = 885  # Default Present PWM limit for XL330
+XL330_CURRENT_LSB_PER_A = 1000  # Goal/Present Current: 1 mA per LSB
 
 
 class XL330Actuator(VoltageControlledActuator):
@@ -109,6 +110,12 @@ class XL330Actuator(VoltageControlledActuator):
 class XL330CurrentActuator(CurrentControlledActuator):
     """
     Represents a Dynamixel XL330 actuator controlled in current position mode.
+
+    The position controller outputs the same value as in position control
+    (operating mode 3), but in mode 5 the firmware reads it as a current setpoint
+    in mA instead of a PWM command: ``error_gain`` uses the current LSB (1 mA)
+    where the voltage mode uses the PWM full scale (885). Measured at stall on an
+    XL330-M288-T, within 1% of this value (see issue #14).
     """
 
     def __init__(self, testbench_class: Testbench):
@@ -116,7 +123,9 @@ class XL330CurrentActuator(CurrentControlledActuator):
             testbench_class,
             vin=7.5,
             kp=400,
-            error_gain=0.01,
+            # Current [A] per unit of firmware P gain and radian of error
+            error_gain=(XL330_ENCODER_COUNTS_PER_REV / (2 * np.pi))
+            / (XL330_KP_DIVISOR * XL330_CURRENT_LSB_PER_A),
         )
 
     def initialize(self):
