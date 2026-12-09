@@ -34,6 +34,9 @@ class ErobActuator(Actuator):
         # Damping factor
         self.damping = damping
 
+        # Position gain [A/rad], read from each log (default of the recorder)
+        self.kp = 10.0
+
     @property
     def max_volts(self) -> float:
         """Former name of :attr:`vin`, kept for compatibility."""
