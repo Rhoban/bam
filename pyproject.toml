@@ -26,7 +26,8 @@ dependencies = [
 [project.optional-dependencies]
 # Use identified models in a MuJoCo (CPU) simulation.
 mujoco = [
-    "mujoco",
+    # Oldest version tested (it is also the one mjlab pins)
+    "mujoco>=3.11",
 ]
 # Use identified models in MuJoCo Warp via mjlab (GPU).
 mjlab = [
@@ -36,8 +37,10 @@ mjlab = [
 ]
 # Identify your own motors: hardware drivers, optimization, logging, plotting.
 identification = [
-    "zmq",
-    "protobuf>=3.20,<4.0",
+    "pyzmq",
+    # Only for the eRob recorder: regenerate bam/erob/etherban_pb2.py with
+    # bam/erob/generate_protobuf.sh if it was generated with protoc 3.x
+    "protobuf>=3.20",
     "dynamixel_sdk",
     "rustypot>=1.5.0",
     "optuna",
