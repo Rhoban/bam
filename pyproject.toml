@@ -31,8 +31,8 @@ dependencies = [
 [project.optional-dependencies]
 # Use identified models in a MuJoCo (CPU) simulation.
 mujoco = [
-    # Oldest version tested (it is also the one mjlab pins)
-    "mujoco>=3.11",
+    # MjSpec with spec.option, used to build the test bench (tested from 3.2.5)
+    "mujoco>=3.2.5",
 ]
 # Use identified models in MuJoCo Warp via mjlab (GPU).
 mjlab = [
