@@ -9,13 +9,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from conftest import make_log
+from conftest import make_log, subprocess_env
 
 
 def run(*args, cwd):
     result = subprocess.run(
-        [sys.executable, "-m", *args], cwd=cwd, capture_output=True, text=True
-    )
+        [sys.executable, "-m", *args], cwd=cwd, capture_output=True, text=True,
+        env=subprocess_env(),
+    )  # fmt: skip
     assert result.returncode == 0, result.stdout + result.stderr
     return result.stdout
 
@@ -102,6 +103,9 @@ def test_process_with_repeated_timestamps(tmp_path):
     assert all(np.isfinite(e["position"]) for e in entries)
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="bam.fit workers need the fork start method"
+)
 def test_fit_with_workers_then_continue_the_study(tmp_path, raw_logs):
     pytest.importorskip("optuna")
     import re
@@ -182,10 +186,8 @@ def processed_logs(tmp_path, raw_logs):
 
 
 def tools_env():
-    import os
-
     pytest.importorskip("matplotlib")
-    return dict(os.environ, MPLBACKEND="Agg")
+    return subprocess_env(MPLBACKEND="Agg")
 
 
 def run_tool(*args, cwd):

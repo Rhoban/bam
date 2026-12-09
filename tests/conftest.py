@@ -17,7 +17,7 @@ GOLDEN_DIR = Path(__file__).parent / "golden"
 
 #: Every bundled parameter file, as a path relative to bam/params
 BUNDLED_PARAMS = sorted(
-    str(p.relative_to(PARAMS_ROOT)) for p in PARAMS_ROOT.glob("*/*.json")
+    p.relative_to(PARAMS_ROOT).as_posix() for p in PARAMS_ROOT.glob("*/*.json")
 )
 
 #: Pendulum and firmware settings used to synthesize logs for each bundled
@@ -126,3 +126,16 @@ def motor_model(motor: str, model: str = "m6"):
     m = load_model(motor_name=motor, model=model)
     m.actuator.kp = SETUPS[motor]["kp"]
     return m
+
+
+def subprocess_env(**extra) -> dict:
+    """Environment for the command-line tools run by the tests.
+
+    mjlab sets MUJOCO_GL=egl when it is imported (by tests/test_mjlab.py): the
+    tools would inherit it, and MuJoCo would then need an EGL library.
+    """
+    import os
+
+    env = {k: v for k, v in os.environ.items() if k != "MUJOCO_GL"}
+    env.update(extra)
+    return env

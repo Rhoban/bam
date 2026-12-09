@@ -166,9 +166,12 @@ def test_xl330_identification_end_to_end(tmp_path, monkeypatch, clock):
     run_module(monkeypatch, "bam.process", "--raw", str(raw), "--logdir", str(processed))
 
     def run(*args):
+        from conftest import subprocess_env
+
         result = subprocess.run(
-            [sys.executable, "-m", *args], cwd=tmp_path, capture_output=True, text=True
-        )
+            [sys.executable, "-m", *args], cwd=tmp_path, capture_output=True,
+            text=True, env=subprocess_env(),
+        )  # fmt: skip
         assert result.returncode == 0, result.stdout + result.stderr
 
     params = tmp_path / "params.json"

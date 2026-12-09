@@ -66,7 +66,7 @@ jobs:
         run: |
           uv venv
           uv pip install torch --index-url https://download.pytorch.org/whl/cpu
-          uv pip install -e ".[mjlab]" pytest optuna cmaes
+          uv pip install -e ".[mjlab]" pytest optuna cmaes dynamixel-sdk
 
       - name: Run the tests
         run: uv run --no-sync pytest -v tests
