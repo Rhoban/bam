@@ -11,7 +11,7 @@ import os
 import socket
 from datetime import datetime
 import sys
-from multiprocessing import Process
+import multiprocessing
 import numpy as np
 import json
 from copy import deepcopy
@@ -257,13 +257,22 @@ else:
         study.optimize(objective, n_trials=args.trials, n_jobs=1, callbacks=callbacks)
         return study
 
+    # The workers run the optimization defined in this script, which they get by
+    # being forked: with "spawn" (the default on macOS and Windows) or
+    # "forkserver" (the default on Linux since Python 3.14), they would start a
+    # fresh interpreter without it, and die silently
+    if args.workers > 1:
+        if "fork" not in multiprocessing.get_all_start_methods():
+            raise SystemExit("--workers above 1 needs the fork start method (Linux, macOS)")
+        fork = multiprocessing.get_context("fork")
+
     if args.workers > 1 and args.load_study is None:
         optuna.create_study(study_name=study_name, storage=study_url, sampler=sampler)
 
     # Running the other workers
     workers = []
     for k in range(args.workers - 1):
-        p = Process(target=optuna_run, args=(False,))
+        p = fork.Process(target=optuna_run, args=(False,))
         p.start()
         workers.append(p)
 
