@@ -29,6 +29,7 @@ arg_parser.add_argument("--trajectory", type=str, default="sin_time_square")
 arg_parser.add_argument("--motor", type=str, required=True)
 arg_parser.add_argument("--kp", type=int, default=10.0)
 arg_parser.add_argument("--damping", type=float, required=True)
+arg_parser.add_argument("--vin", type=float, required=True, help="Supply voltage [V], written to the log: the model uses it")
 args = arg_parser.parse_args()
 
 if args.trajectory not in trajectories:
@@ -55,6 +56,7 @@ data = {
     "length": args.length,
     "kp": args.kp,
     "damping": args.damping,
+    "vin": args.vin,
     "motor": args.motor,
     "trajectory": args.trajectory,
     "entries": [],

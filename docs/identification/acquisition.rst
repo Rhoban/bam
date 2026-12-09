@@ -116,6 +116,10 @@ Once these modules are written, recording should be done using the following com
 with each length/mass combination. Don't forget to update the mass, length, and arm mass 
 parameters for each recording. 
 
+``--vin`` is required: give the voltage of the supply the motor is powered from
+during the recording (a stable bench supply is recommended). It is written to
+each log, and the model uses it as the supply voltage of the motor.
+
 .. warning::
 
    The P-gain values used in the ``<manufacturer>/record.py`` file are 

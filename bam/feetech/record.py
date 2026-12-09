@@ -26,7 +26,7 @@ arg_parser.add_argument("--logdir", type=str, required=True)
 arg_parser.add_argument("--trajectory", type=str, default="lift_and_drop")
 arg_parser.add_argument("--motor", type=str, required=True)
 arg_parser.add_argument("--kp", type=int, default=32)
-arg_parser.add_argument("--vin", type=float, default=15.0)
+arg_parser.add_argument("--vin", type=float, required=True, help="Supply voltage [V], written to the log: the model uses it")
 arg_parser.add_argument("--id", type=int, required=True)
 args = arg_parser.parse_args()
 
