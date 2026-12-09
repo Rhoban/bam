@@ -156,3 +156,27 @@ def test_profile_with_torch():
         assert m.actuator.q_target_smooth[0, 0].item() == pytest.approx(
             numpy_targets[k]
         )
+
+
+def test_partial_reset_with_the_profile():
+    m = model()
+    act = m.actuator
+    act.profile_acceleration = 20.0
+    q = np.zeros(2)
+    for _ in range(50):
+        act.compute_control(np.ones(2), q, q, 0.005)
+    moving = act.dq_target_smooth.copy()
+    assert np.all(moving > 0)
+    # The same, without reset
+    other = model()
+    other.actuator.profile_acceleration = 20.0
+    for _ in range(51):
+        other.actuator.compute_control(np.ones(2), q, q, 0.005)
+
+    m.reset(np.array([1]))
+    act.compute_control(np.ones(2), np.array([0.0, 0.4]), q, 0.005)
+    # env 1 restarts at rest from its new position, env 0 is not affected
+    assert act.dq_target_smooth[1] == pytest.approx(20.0 * 0.005)
+    assert act.q_target_smooth[1] == pytest.approx(0.4 + 20.0 * 0.005**2)
+    assert act.q_target_smooth[0] == other.actuator.q_target_smooth[0]
+    assert act.dq_target_smooth[0] == other.actuator.dq_target_smooth[0]

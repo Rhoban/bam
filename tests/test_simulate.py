@@ -193,3 +193,16 @@ def test_command_delay_shifts_the_response():
     model.command_delay.value = 0.05  # 10 steps
     delayed, _, _ = simulate.Simulator(model).rollout_log(log, simulate_control=True)
     np.testing.assert_allclose(delayed[10:], base[:-10], atol=1e-9)
+
+
+def test_rollout_with_the_recorded_control():
+    # With simulate_control=False, the recorded control signal is replayed
+    model = load_model(motor_name="mx64", model="m1")
+    log = make_log("sin_sin", 1.0, 0.5, 0.05, 0.15, kp=32.0)
+    simulated, _, controls = simulate.Simulator(model).rollout_log(
+        log, simulate_control=True
+    )
+    for entry, control in zip(log["entries"], controls):
+        entry["control"] = float(control)
+    replayed, _, _ = simulate.Simulator(model).rollout_log(log, simulate_control=False)
+    np.testing.assert_allclose(replayed, simulated, atol=1e-12)

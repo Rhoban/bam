@@ -80,7 +80,7 @@ The test suite runs on every pull request. To run it locally:
 .. code-block:: bash
 
    uv venv
-   uv pip install -e ".[mujoco]" pytest optuna cmaes dynamixel-sdk
+   uv pip install -e ".[mujoco]" pytest optuna cmaes dynamixel-sdk matplotlib
    uv run --no-sync pytest tests
 
 When you add an actuator folder under ``bam/params/``, also add a pendulum

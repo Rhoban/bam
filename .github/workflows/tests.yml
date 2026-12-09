@@ -24,12 +24,19 @@ jobs:
       - name: Install BAM and the test dependencies
         run: |
           uv venv
-          uv pip install -e ".[mujoco]" pytest optuna cmaes dynamixel-sdk
+          uv pip install -e ".[mujoco]" pytest optuna cmaes dynamixel-sdk matplotlib
           # CPU build of torch, for the tests of the torch backend used by mjlab
           uv pip install torch --index-url https://download.pytorch.org/whl/cpu
 
       - name: Run the tests
         run: uv run --no-sync pytest -v tests
+
+      # wandb (only for --wandb) is not installed, and matplotlib (only for
+      # plots) is removed here: bam.fit and bam.mae --json must not need them
+      - name: Run the command-line tests without matplotlib
+        run: |
+          uv pip uninstall matplotlib
+          uv run --no-sync pytest -v tests/test_cli.py -k "fit or mae"
 
   tests-mjlab:
     name: Tests with the mjlab extra (Python ${{ matrix.python }})
@@ -52,7 +59,7 @@ jobs:
         run: |
           uv venv
           uv pip install torch --index-url https://download.pytorch.org/whl/cpu
-          uv pip install -e ".[mjlab]" pytest
+          uv pip install -e ".[mjlab]" pytest optuna cmaes
 
       - name: Run the tests
         run: uv run --no-sync pytest -v tests

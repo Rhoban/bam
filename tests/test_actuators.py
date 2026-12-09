@@ -163,3 +163,20 @@ def test_xl330_bus_current_model():
     assert act.compute_torque(-bus_current, True, 0.0, 0.0) == pytest.approx(
         -kt * duty * vin / R
     )
+
+
+@pytest.mark.parametrize("actuator", ["xl330i", "unitree_go1", "mx64"])
+def test_to_mujoco_exports(actuator):
+    from bam.to_mujoco import to_mujoco
+
+    model = make(actuator)
+    values = to_mujoco(model.actuator)
+    assert set(values) == {"forcerange", "armature", "kp", "damping", "frictionloss"}
+    assert all(np.isfinite(v) and v >= 0 for v in values.values())
+
+
+def test_to_mujoco_rejects_erob():
+    from bam.to_mujoco import to_mujoco
+
+    with pytest.raises(NotImplementedError):
+        to_mujoco(make("erob80_50").actuator)

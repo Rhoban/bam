@@ -151,3 +151,85 @@ def test_mae_with_the_mujoco_backend(tmp_path, raw_logs):
         assert results[True][name]["mean"] == pytest.approx(
             results[False][name]["mean"], abs=0.002
         )
+
+
+def test_fit_with_fixed_parameters(tmp_path, raw_logs):
+    pytest.importorskip("optuna")
+    processed = tmp_path / "processed"
+    processed.mkdir()
+    run("bam.process", "--raw", str(raw_logs), "--logdir", str(processed), cwd=tmp_path)
+    run(
+        "bam.fit", "--logdir", str(processed), "--actuator", "sts3215_12v",
+        "--model", "m1", "--trials", "5", "--set", "{'kt': 1.5, 'R': 3.0}",
+        "--output", str(tmp_path / "p.json"), cwd=tmp_path,
+    )  # fmt: skip
+    data = json.load(open(tmp_path / "p.json"))
+    assert (data["kt"], data["R"]) == (1.5, 3.0)
+    out = run(
+        "bam.fit", "--logdir", str(processed), "--actuator", "sts3215_12v",
+        "--model", "m1", "--eval", "--output", str(tmp_path / "p.json"),
+        cwd=tmp_path,
+    )  # fmt: skip
+    assert "Score:" in out
+
+
+@pytest.fixture
+def processed_logs(tmp_path, raw_logs):
+    processed = tmp_path / "processed"
+    processed.mkdir()
+    run("bam.process", "--raw", str(raw_logs), "--logdir", str(processed), cwd=tmp_path)
+    return processed
+
+
+def tools_env():
+    import os
+
+    pytest.importorskip("matplotlib")
+    return dict(os.environ, MPLBACKEND="Agg")
+
+
+def run_tool(*args, cwd):
+    result = subprocess.run(
+        [sys.executable, "-m", *args], cwd=cwd, capture_output=True, text=True,
+        env=tools_env(),
+    )  # fmt: skip
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout
+
+
+def bundled(params):
+    import bam
+
+    return str(Path(bam.__file__).parent / "params" / params)
+
+
+@pytest.mark.parametrize("backend", ["--sim", "--sim-mujoco"])
+def test_plot(tmp_path, processed_logs, backend):
+    out = run_tool(
+        "bam.plot", "--logdir", str(processed_logs), "--actuator", "sts3215_12v",
+        "--params", bundled("feetech_sts3215_12V/m6.json"), backend, cwd=tmp_path,
+    )  # fmt: skip
+    assert out.count("MAE") == 4
+
+
+def test_animate(tmp_path, processed_logs):
+    log = sorted(processed_logs.glob("*.json"))[0]
+    run_tool(
+        "bam.animate", "--log", str(log), "--actuator", "sts3215_12v",
+        "--params", bundled("feetech_sts3215_12V/m6.json"), "--fps", "5",
+        "--save", str(tmp_path / "anim.gif"), cwd=tmp_path,
+    )  # fmt: skip
+    assert (tmp_path / "anim.gif").stat().st_size > 0
+
+
+def test_other_tools(tmp_path, raw_logs):
+    run_tool("bam.drive_backdrive", "--params", bundled("mx64/m6.json"),
+             "--max_torque", "2", cwd=tmp_path)  # fmt: skip
+    out = run_tool("bam.trajectory_sim", "--params", bundled("xl330/m4.json"),
+                   bundled("xl330/m6.json"), cwd=tmp_path)  # fmt: skip
+    assert "MAE against" in out
+    out = run_tool("bam.jitter", "--logdir", str(raw_logs), cwd=tmp_path)
+    assert "Loaded 4 logs" in out
+    out = run_tool("bam.to_mujoco", "--params", bundled("waveshare_st3025/m1.json"),
+                   "--kp", "16", "--vin", "12", cwd=tmp_path)  # fmt: skip
+    assert "kp" in out
