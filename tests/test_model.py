@@ -83,3 +83,20 @@ def test_actuator_can_declare_q_offset_bounds():
     model = models["m1"]()
     model.set_actuator(actuators["sts3215"]())
     assert (model.q_offset.min, model.q_offset.max) == (-0.2, 0.2)
+
+
+def test_m6_quadratic_term_only_when_torques_oppose():
+    # As documented in docs/theory/models.rst: Q applies only when the motor and
+    # external torques have opposite signs
+    model = make("m6")
+    with_quad = model.compute_frictions(1.0, -0.5, 0.0)[0]
+    model.load_friction_external_quad.value = 0.0
+    model.load_friction_motor_quad.value = 0.0
+    without_quad = model.compute_frictions(1.0, -0.5, 0.0)[0]
+    assert with_quad > without_quad
+
+    model = make("m6")
+    same_sign = model.compute_frictions(1.0, 0.5, 0.0)[0]
+    model.load_friction_external_quad.value = 0.0
+    model.load_friction_motor_quad.value = 0.0
+    assert model.compute_frictions(1.0, 0.5, 0.0)[0] == same_sign

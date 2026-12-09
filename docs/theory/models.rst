@@ -172,15 +172,19 @@ Model :math:`\mathcal{M}_6`: Quadratic directional
    + \exp\left(-\left|\frac{\dot{\theta}}{\dot{\theta}_s}\right|^{\alpha}\right)
    \left(K_{cs} + |K_{ms}\tau_m - K_{es}\tau_e| + Q\right)
 
-with piecewise quadratic contribution:
+with piecewise quadratic contribution, only when the motor and external torques
+oppose each other:
 
 .. math::
 
    Q =
    \begin{cases}
    K_{eq}\tau_e^2 & \text{if } |\tau_m| > |\tau_e| \\
-   K_{mq}\tau_m^2 & \text{otherwise}
+   K_{mq}\tau_m^2 & \text{if } |\tau_m| < |\tau_e| \\
+   0 & \text{if } |\tau_m| = |\tau_e|
    \end{cases}
+   \qquad \text{when } \operatorname{sign}(\tau_m) \neq \operatorname{sign}(\tau_e),
+   \text{ and } Q = 0 \text{ otherwise.}
 
 This is useful for actuators where harmonic-drive-like effects create nonlinear
 load-friction coupling.
