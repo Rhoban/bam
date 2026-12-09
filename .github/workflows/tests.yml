@@ -15,12 +15,20 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         python: ["3.10", "3.12", "3.14"]
-        # macOS and Windows, with one Python version
+        # macOS and Windows, with the oldest, a middle and the newest Python
         include:
           - os: macos-latest
+            python: "3.10"
+          - os: macos-latest
             python: "3.12"
+          - os: macos-latest
+            python: "3.14"
+          - os: windows-latest
+            python: "3.10"
           - os: windows-latest
             python: "3.12"
+          - os: windows-latest
+            python: "3.14"
     steps:
       - uses: actions/checkout@v7
 
