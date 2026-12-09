@@ -238,8 +238,10 @@ class DynamixelXL320:
             speed_rpm: Speed in RPM (0 = maximum, 114 = approx. max).
                        The sign is ignored; always positive in joint mode.
         """
-        raw = int(abs(speed_rpm) / 0.111)
-        raw = int(np.clip(raw, 0, 1023))
+        raw = int(np.clip(round(abs(speed_rpm) / 0.111), 0, 1023))
+        if raw == 0 and speed_rpm != 0:
+            # 0 means "maximum speed": a slow non-zero speed gets the slowest step
+            raw = 1
         self.packetHandler.write2ByteTxOnly(
             self.portHandler, self.id, XL320_ADDR_MOVING_SPEED, raw
         )
