@@ -7,7 +7,7 @@ name = "better-actuator-models"
 version = "1.0.4"
 description = "BAM: Better Actuator Models is a Python library dedicated to the identification and simulation of advanced actuator models."
 readme = "README.md"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.10"
 license = "Apache-2.0"
 authors = [
     { name = "Marc Duclusaud" },
@@ -16,6 +16,11 @@ authors = [
 keywords = ["robot", "robotics", "actuator", "simulation", "friction"]
 classifiers = [
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Operating System :: OS Independent",
 ]
 dependencies = [
@@ -71,7 +76,7 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 88
-target-version = "py312"
+target-version = "py310"
 extend-exclude = ["docs/_build"]
 
 [tool.ruff.format]

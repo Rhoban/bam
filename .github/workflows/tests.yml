@@ -8,14 +8,18 @@ on:
 
 jobs:
   tests:
-    name: Tests (CPU)
+    name: Tests (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12", "3.14"]
     steps:
       - uses: actions/checkout@v7
 
       - uses: astral-sh/setup-uv@v10
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
 
       - name: Install BAM and the test dependencies
         run: |
@@ -28,14 +32,19 @@ jobs:
         run: uv run --no-sync pytest -v tests
 
   tests-mjlab:
-    name: Tests with the mjlab extra (CPU)
+    name: Tests with the mjlab extra (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # mjlab supports Python 3.10 to 3.13
+        python: ["3.10", "3.12"]
     steps:
       - uses: actions/checkout@v7
 
       - uses: astral-sh/setup-uv@v10
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
 
       # mjlab pins its own MuJoCo (3.11), so this also runs the MuJoCo tests
       # with that version. No GPU is needed for the tests.
