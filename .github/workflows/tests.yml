@@ -27,6 +27,27 @@ jobs:
       - name: Run the tests
         run: uv run --no-sync pytest -v tests
 
+  tests-mjlab:
+    name: Tests with the mjlab extra (CPU)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.12"
+
+      # mjlab pins its own MuJoCo (3.11), so this also runs the MuJoCo tests
+      # with that version. No GPU is needed for the tests.
+      - name: Install BAM with the mjlab extra
+        run: |
+          uv venv
+          uv pip install torch --index-url https://download.pytorch.org/whl/cpu
+          uv pip install -e ".[mjlab]" pytest
+
+      - name: Run the tests
+        run: uv run --no-sync pytest -v tests
+
   package:
     name: Package
     runs-on: ubuntu-latest
