@@ -7,7 +7,14 @@
 #     http://www.apache.org/licenses/LICENSE-2.0
 
 # from bam.feetech.feetech_pwm_control import FeetechPWMControl
-from pypot.feetech import FeetechSTS3215IO
+try:
+    from pypot.feetech import FeetechSTS3215IO
+except ImportError:
+    raise SystemExit(
+        "bam.feetech.record needs the support-feetech-sts3215 branch of pypot:\n"
+        '    pip install "pypot @ git+https://github.com/pollen-robotics/pypot'
+        '@support-feetech-sts3215"'
+    )
 import rustypot
 import json
 import datetime

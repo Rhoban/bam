@@ -50,9 +50,9 @@ def test_process(tmp_path, raw_logs):
 
 
 def test_fit_then_mae(tmp_path, raw_logs):
+    # Neither wandb (only used with --wandb) nor matplotlib (only used for the
+    # plot, not with --json) is needed
     pytest.importorskip("optuna")
-    pytest.importorskip("wandb")
-    pytest.importorskip("matplotlib")
     processed = tmp_path / "processed"
     processed.mkdir()
     run("bam.process", "--raw", str(raw_logs), "--logdir", str(processed), cwd=tmp_path)

@@ -44,7 +44,9 @@ identification = [
     "cmaes",
     "wandb",
     "matplotlib",
-    "PyQt5"
+    "PyQt5",
+    # Spoken announcements of the all_record scripts (--speak)
+    "gTTS",
 ]
 # Everything at once.
 all = [

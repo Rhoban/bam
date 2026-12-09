@@ -179,6 +179,13 @@ modelled. Either all the logs of a directory should provide them, or none.
    register 85 only takes effect once register 41 is written, so write 85
    first, then 41, before recording.
 
+``bam.feetech.record`` talks to the servo with the ``support-feetech-sts3215``
+branch of pypot, which is not on PyPI. Install it with:
+
+.. code-block:: bash
+
+   uv pip install "pypot @ git+https://github.com/pollen-robotics/pypot@support-feetech-sts3215"
+
 Checking jitter
 ---------------
 

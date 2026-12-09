@@ -18,7 +18,6 @@ from copy import deepcopy
 import json
 import time
 import optuna
-import wandb
 
 from .logs import Logs
 from .model import models, Model, load_model
@@ -41,6 +40,10 @@ arg_parser.add_argument("--set", type=str, default="")
 arg_parser.add_argument("--validation_kp", type=int, default=0)
 arg_parser.add_argument("--eval", action="store_true")
 args = arg_parser.parse_args()
+
+if args.wandb:
+    # Only needed to log the run, with --wandb
+    import wandb
 
 # Json params file
 params_json_filename = args.output

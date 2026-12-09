@@ -20,7 +20,7 @@ jobs:
       - name: Install BAM and the test dependencies
         run: |
           uv venv
-          uv pip install -e ".[mujoco]" pytest optuna cmaes wandb matplotlib
+          uv pip install -e ".[mujoco]" pytest optuna cmaes
           # CPU build of torch, for the tests of the torch backend used by mjlab
           uv pip install torch --index-url https://download.pytorch.org/whl/cpu
 
