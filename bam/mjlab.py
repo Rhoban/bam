@@ -100,8 +100,10 @@ class BamActuatorCfg(ActuatorCfg):
     :param model: Model variant to use with ``motor_name``, one of "m1"–"m6". Mutually exclusive with ``json_path``.
     :param json_path: Path to a custom BAM params JSON file produced by ``bam.fit``. Mutually exclusive with ``motor_name`` and ``model``.
     :param target_names_expr: Tuple of regex patterns to match actuated joint names.
-    :param vin: Supply voltage override [V]. ``None`` → uses the value in the JSON.
-    :param kp_fw: Firmware P-gain override. ``None`` → uses the value in the JSON.
+    :param vin: Supply voltage [V]. ``None`` → the default of the actuator class
+        (the parameter JSON does not store it).
+    :param kp_fw: Firmware P-gain. ``None`` → the default of the actuator class
+        (the parameter JSON does not store it).
     :param profile_acceleration: Acceleration of the firmware profile [rad/s^2], for actuators
         that model one (see :meth:`bam.feetech.actuator.STS3215Actuator.register_acceleration`).
         ``None`` → the profile is not modelled.

@@ -57,6 +57,18 @@ servos:
 
    model = load_model("path/to/params.json")
 
+Firmware settings
+-----------------
+
+The parameter JSON does not store the firmware P-gain nor the supply voltage:
+the model uses the defaults of the actuator class (for instance a P-gain of 32
+and 12 V for ``feetech_sts3215_12V``). Set them to the values of your robot:
+
+.. code-block:: python
+
+   model.actuator.kp = 16     # firmware P-gain, as configured on the servos
+   model.actuator.vin = 12.0  # supply voltage [V]
+
 XML setup
 ---------
 
