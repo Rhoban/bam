@@ -14,3 +14,5 @@ data_raw/
 data_processed/
 uv.lock
 notes.md
+MUJOCO_LOG.TXT
+study.db

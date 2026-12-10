@@ -100,8 +100,13 @@ class BamActuatorCfg(ActuatorCfg):
     :param model: Model variant to use with ``motor_name``, one of "m1"–"m6". Mutually exclusive with ``json_path``.
     :param json_path: Path to a custom BAM params JSON file produced by ``bam.fit``. Mutually exclusive with ``motor_name`` and ``model``.
     :param target_names_expr: Tuple of regex patterns to match actuated joint names.
-    :param vin: Supply voltage override [V]. ``None`` → uses the value in the JSON.
-    :param kp_fw: Firmware P-gain override. ``None`` → uses the value in the JSON.
+    :param vin: Supply voltage [V]. ``None`` → the default of the actuator class
+        (the parameter JSON does not store it).
+    :param kp_fw: Firmware P-gain. ``None`` → the default of the actuator class
+        (the parameter JSON does not store it).
+    :param profile_acceleration: Acceleration of the firmware profile [rad/s^2], for actuators
+        that model one (see :meth:`bam.feetech.actuator.STS3215Actuator.register_acceleration`).
+        ``None`` → the profile is not modelled.
     :param vin_range: If set, a per-env battery voltage is sampled uniformly from this
         range at startup and held constant across resets. Takes precedence over ``vin``.
     :param vin_drop_resistance_range: If set, a per-env battery + wire resistance [Ohm] is sampled
@@ -139,6 +144,7 @@ class BamActuatorCfg(ActuatorCfg):
     json_path: str | None = None
     vin: float | None = None
     kp_fw: float | None = None
+    profile_acceleration: float | None = None
     vin_range: tuple[float, float] | None = None
     vin_drop_resistance_range: tuple[float, float] | None = None
     vin_min: float | None = None
@@ -218,6 +224,13 @@ class BamActuator(Actuator):
             self._bam_model.actuator.vin = cfg.vin
         if cfg.kp_fw is not None:
             self._bam_model.actuator.kp = cfg.kp_fw
+        if cfg.profile_acceleration is not None:
+            if not hasattr(self._bam_model.actuator, "profile_acceleration"):
+                raise NotImplementedError(
+                    f"{type(self._bam_model.actuator).__name__} does not model "
+                    f"a firmware acceleration profile"
+                )
+            self._bam_model.actuator.profile_acceleration = cfg.profile_acceleration
 
         if not isinstance(self._bam_model.actuator, DCMotorActuator):
             raise NotImplementedError(
@@ -233,6 +246,11 @@ class BamActuator(Actuator):
         self.vin_tensor: torch.Tensor | None = None
         self.vin_drop_resistance: torch.Tensor | None = None
         self.friction_scale: torch.Tensor | None = None
+
+        # (N, 1) — whether each environment's actuators are powered. When False
+        # the BAM actuator computes the torque it applies unpowered (zero for most
+        # of them, a braking torque for some), as in the reference simulator.
+        self.torque_enable: torch.Tensor | None = None
 
         self.kp_scale: torch.Tensor | None = None
         self.kd_scale: torch.Tensor | None = None
@@ -352,6 +370,7 @@ class BamActuator(Actuator):
         self._num_envs = num_envs
         self._friction_fields_checked = False
         num_joints = len(self._dof_ids)
+        self.torque_enable = torch.ones(num_envs, 1, dtype=torch.bool, device=device)
         self.kp_scale = torch.ones(num_envs, 1, dtype=torch.float32, device=device)
         self.kd_scale = torch.ones(num_envs, 1, dtype=torch.float32, device=device)
         self.default_kp_scale = self.kp_scale.clone()
@@ -514,11 +533,17 @@ class BamActuator(Actuator):
                     )
 
                     if bam.quadratic:
-                        # m6 — quadratic term; directional: motor-side vs external-side
+                        # m6 — quadratic term, only when the motor and external
+                        # torques oppose each other; directional: motor-side vs
+                        # external-side (same as bam.model.Model.compute_frictions)
                         abs_ext = torch.abs(external_torque)
                         abs_mot = torch.abs(motor_torque)
-                        drive_mask = (abs_mot > abs_ext).to(motor_torque.dtype)
-                        backdrive_mask = 1.0 - drive_mask
+                        dtype = motor_torque.dtype
+                        opposed = (
+                            torch.sign(external_torque) != torch.sign(motor_torque)
+                        ).to(dtype)
+                        drive_mask = (abs_mot > abs_ext).to(dtype)
+                        backdrive_mask = (abs_ext > abs_mot).to(dtype)
                         quad_term = (
                             drive_mask
                             * bam.load_friction_external_quad.value
@@ -527,7 +552,9 @@ class BamActuator(Actuator):
                             * bam.load_friction_motor_quad.value
                             * abs_mot**2
                         )
-                        frictionloss = frictionloss + stribeck_coeff * quad_term
+                        frictionloss = (
+                            frictionloss + stribeck_coeff * quad_term * opposed
+                        )
             else:
                 # m3/m4 — non-directional gearbox torque
                 gearbox_torque = torch.abs(external_torque - motor_torque)
@@ -686,8 +713,10 @@ class BamActuator(Actuator):
             )  # (N, 1)
             current = torch.clamp(current, min=0.0)  # only positive draw
             vin = vin - self.vin_drop_resistance * current  # (N, 1), broadcast safe
-            if self.cfg.vin_min is not None:
-                vin = torch.clamp(vin, min=self.cfg.vin_min)
+            # The supply voltage can not become negative, whatever the estimated
+            # current (it is estimated from the previous step)
+            vin_min = 0.0 if self.cfg.vin_min is None else self.cfg.vin_min
+            vin = torch.clamp(vin, min=vin_min)
 
         friction_viscous = bam.friction_viscous.value
         vel = cmd.vel  # (N, J)
@@ -703,12 +732,15 @@ class BamActuator(Actuator):
         # (motor-torque back-EMF) use the velocity solely in that term, so
         # feeding them a scaled velocity applies kd_scale consistently. The
         # firmware current limit is modelled inside compute_control as a
-        # duty-cycle constraint (torque_enable handled by the Simulator).
+        # duty-cycle constraint. Unpowered environments (self.torque_enable)
+        # get the torque the actuator applies when torque is off.
         scaled_vel = vel * self.kd_scale
         control = act.compute_control(
             cmd.position_target, cmd.pos, scaled_vel, self._dt
         )
-        motor_torque = act.compute_torque(control, True, cmd.pos, scaled_vel)
+        motor_torque = act.compute_torque(
+            control, self.torque_enable, cmd.pos, scaled_vel
+        )
 
         # ── 3. External torque (gravity + Coriolis + constraints) ─────────────
         # The external load on the gearbox is the gravity/Coriolis bias plus the
@@ -933,23 +965,22 @@ class Simulator:
                 vk = torch.as_tensor(log_speed[k], dtype=f32, device=dev).unsqueeze(1)
                 entity.write_joint_state_to_sim(pk, vk)
                 sim.forward()
+                # The joints were teleported: the state of a stateful control law
+                # (the STS3215 firmware target) has to follow, as in the reference
+                # simulator
+                bam_act._bam_model.reset()
 
             positions[k] = entity.data.joint_pos[:, 0].detach().cpu().numpy()
             velocities[k] = entity.data.joint_vel[:, 0].detach().cpu().numpy()
 
             goal = torch.as_tensor(goals[k], dtype=f32, device=dev).unsqueeze(1)
             entity.set_joint_position_target(goal)
+            # Where the log has torque disabled, the actuator computes the torque
+            # it applies unpowered, as in the reference simulator
+            bam_act.torque_enable[:] = torch.as_tensor(
+                torque_en[k], device=dev
+            ).unsqueeze(1)
             scene.write_data_to_sim()
-
-            # Zero the applied torque where the log has torque disabled.
-            te = torque_en[k]
-            if not te.all():
-                off = np.nonzero(~te)[0]
-                off_ids = torch.as_tensor(off, dtype=torch.long, device=dev)
-                zeros = torch.zeros(
-                    (off_ids.numel(), ctrl_ids.numel()), dtype=f32, device=dev
-                )
-                entity.write_ctrl_to_sim(zeros, env_ids=off_ids)
 
             controls[k] = sim.data.ctrl[:, ctrl_ids][:, 0].detach().cpu().numpy()
 
@@ -1008,11 +1039,18 @@ class Simulator:
         )
         scene.initialize(sim.mj_model, sim.model, sim.data)
         # BamActuator writes per-env friction; those fields must be per-world.
+        # The pendulum inertial is per-env too, and so are the constants that
+        # recompute_constants derives from it: if they were not expanded, every
+        # world would write its own value to a single shared slot, and the
+        # constraint solver of every env would use whichever came last.
         sim.expand_model_fields(
             (
                 "body_mass",
                 "body_ipos",
                 "body_inertia",
+                "body_subtreemass",
+                "body_invweight0",
+                "dof_invweight0",
                 "dof_frictionloss",
                 "dof_damping",
             )
@@ -1068,3 +1106,34 @@ class Simulator:
             device=dev,
         )
         bam_act.vin_tensor[:] = vin
+
+        # Firmware acceleration profile, per-env, for the actuators that model one
+        # and the logs that provide it (0 → profile disabled for that env). As in
+        # the actuator's load_log, a log without the registers uses the default.
+        act = bam_act._bam_model.actuator
+        if hasattr(act, "register_acceleration"):
+            default = act.default_profile_acceleration
+            has_registers = [
+                "acceleration" in log and "maximum_acceleration" in log for log in logs
+            ]
+            if any(has_registers) or default is not None:
+                act.profile_acceleration = torch.as_tensor(
+                    [
+                        [
+                            (
+                                float(
+                                    act.register_acceleration(
+                                        log["acceleration"],
+                                        log["maximum_acceleration"],
+                                        log.get("acceleration_multiplier", 1),
+                                    )
+                                )
+                                if has
+                                else float(default or 0.0)
+                            )
+                        ]
+                        for log, has in zip(logs, has_registers)
+                    ],
+                    dtype=f32,
+                    device=dev,
+                )

@@ -41,15 +41,35 @@ Here:
 
 - Below the blue line, the motor is driving the system
 - Above the red line, the system is backdriving the motor
-- On the black dashed line, motor torque and external torque exacttly cancel out
+- On the black dashed line, motor torque and external torque exactly cancel out
 - In the middle, the friction budget is preventing motion in the system
-- The lines with less opacity depicts what happens when the system is moving (1 rad/s per step). As you can notice, the faster the system is moving, the less friction appears here.
+- The lines with less opacity depict what happens when the system is moving (1 rad/s per step). As you can notice, the faster the system is moving, the less friction appears here.
 
-They can be obtained using ``bam.drive_backdrive`` command from the repository:
+They can be obtained using the ``bam.drive_backdrive`` command from the repository:
 
 .. code-block:: bash
 
-    uv run -m bam.drive_backdrive --params bam/params/erob80_100/m1.json  --max_torque 100
+    uv run -m bam.drive_backdrive --params bam/params/erob80_100/m1.json --max_torque 100
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 15 60
+
+   * - Argument
+     - Default
+     - Description
+   * - ``--params``
+     - ``params.json``
+     - Identified parameters file to plot, as written by ``bam.fit``. The files shipped with BAM are in
+       ``bam/params/<actuator>/<model>.json``.
+   * - ``--max_torque``
+     - required
+     - Upper bound of both axes, in N.m. Both the motor torque :math:`\tau_m` and the external torque
+       :math:`-\tau_e` are swept from 0 to this value, so it should be of the order of the actuator's maximum torque.
+
+The script draws one pair of curves for each joint velocity from 0 to 9 rad/s; the opacity decreases as the
+velocity increases. The plot title is the model name (:math:`\mathcal{M}_1` to :math:`\mathcal{M}_6`), read from
+the parameters file.
 
 Model :math:`\mathcal{M}_1`: Coulomb-Viscous
 --------------------------------------------
@@ -152,15 +172,29 @@ Model :math:`\mathcal{M}_6`: Quadratic directional
    + \exp\left(-\left|\frac{\dot{\theta}}{\dot{\theta}_s}\right|^{\alpha}\right)
    \left(K_{cs} + |K_{ms}\tau_m - K_{es}\tau_e| + Q\right)
 
-with piecewise quadratic contribution:
+with piecewise quadratic contribution, only when the motor and external torques
+oppose each other:
 
 .. math::
 
    Q =
    \begin{cases}
    K_{eq}\tau_e^2 & \text{if } |\tau_m| > |\tau_e| \\
-   K_{mq}\tau_m^2 & \text{otherwise}
+   K_{mq}\tau_m^2 & \text{if } |\tau_m| < |\tau_e| \\
+   0 & \text{if } |\tau_m| = |\tau_e|
    \end{cases}
+   \qquad \text{when } \operatorname{sign}(\tau_m) \neq \operatorname{sign}(\tau_e),
+   \text{ and } Q = 0 \text{ otherwise.}
+
+.. note::
+
+   The paper (Eq. 10 of arXiv 2410.08650) selects :math:`Q` on the magnitudes
+   only, and applies it whatever the signs of :math:`\tau_m` and
+   :math:`\tau_e`. BAM only applies it when they oppose each other (with
+   :math:`\tau_e` the external torque, e.g. :math:`-mgl\sin\theta` for the
+   pendulum), and :math:`Q = 0` when their magnitudes are equal, a case the
+   paper leaves undefined. The bundled :math:`\mathcal{M}_6` parameters were
+   identified with this implementation.
 
 This is useful for actuators where harmonic-drive-like effects create nonlinear
 load-friction coupling.

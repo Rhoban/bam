@@ -24,7 +24,7 @@ arg_parser.add_argument("--logdir", type=str, required=True)
 arg_parser.add_argument("--trajectory", type=str, default="lift_and_drop")
 arg_parser.add_argument("--motor", type=str, required=True)
 arg_parser.add_argument("--kp", type=int, default=32)
-arg_parser.add_argument("--vin", type=float, default=15.0)
+arg_parser.add_argument("--vin", type=float, required=True, help="Supply voltage [V], written to the log: the model uses it")
 args = arg_parser.parse_args()
 
 if args.trajectory not in trajectories:
@@ -65,7 +65,12 @@ if args.motor in _XL330_MOTORS:
         c.write_torque_enable(ID, torque_enable)
         c.write_position_p_gain(ID, args.kp)
 else:
-    dxl = DynamixelActuatorV1(args.port)
+    # The XL-320 only speaks protocol 2.0, with its own control table; the MX
+    # series use protocol 1.0. Both drivers have the same methods.
+    if args.motor == "xl320":
+        dxl = DynamixelXL320(args.port)
+    else:
+        dxl = DynamixelActuatorV1(args.port)
 
     start = time.time()
     while time.time() - start < 1.0:

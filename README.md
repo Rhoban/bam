@@ -19,7 +19,8 @@ The friction model generally implemented in widely used simulators like MuJoCo o
   - Dynamixel XL330-M288-T
   - eRob80:50
   - eRob80:100
-  - Feetech STS3215
+  - Feetech STS3215 (7.4V and 12V)
+  - Waveshare ST3025
 - providing a simple API to use these models in MuJoCo CPU and MuJoCo Warp.
 
 ## 📖 Documentation
@@ -49,7 +50,6 @@ If you also wish to cite the software directly, you may use:
   author = {Duclusaud, Marc and Passault, Grégoire},
   license = {Apache-2.0},
   url = {https://github.com/Rhoban/bam},
-  version = {0.0.1},
   year = {2024}
 }
 ```

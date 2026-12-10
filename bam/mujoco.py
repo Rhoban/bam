@@ -51,6 +51,10 @@ class MujocoController:
 
         self.dofs = []
         self.q_target = np.zeros(len(self.actuator))
+        # Whether the actuators are powered. When False, the torque is still
+        # computed by the actuator (some H-bridges brake the motor when torque is
+        # off), as in the reference simulator
+        self.torque_enable = True
         # Control signal computed by the last update(), and internal state of the
         # actuator control law. Both are kept per controller, since several
         # controllers may share the same Model (see Actuator.stateful and reset())
@@ -79,7 +83,12 @@ class MujocoController:
         self.mujoco_model.dof_armature[self.dof_indexes] = (
             model.actuator.get_extra_inertia()
         )
+        # mj_setConst evaluates the model at qpos0 and leaves qpos there: keep
+        # the state the user may have set before creating the controller
+        qpos = self.mujoco_data.qpos.copy()
         mujoco.mj_setConst(self.mujoco_model, self.mujoco_data)
+        self.mujoco_data.qpos[:] = qpos
+        mujoco.mj_forward(self.mujoco_model, self.mujoco_data)
 
     def reset(self) -> None:
         """Reset the state this controller keeps across updates.
@@ -137,14 +146,26 @@ class MujocoController:
             )
             current = max(current, 0.0)  # Only consider positive current draw
             vin_eff = vin_orig - self.vin_drop_resistance * current
-            if self.vin_min is not None:
-                vin_eff = max(vin_eff, self.vin_min)
+            # The supply voltage can not become negative, whatever the estimated
+            # current (it is estimated from the previous step)
+            vin_eff = max(vin_eff, 0.0 if self.vin_min is None else self.vin_min)
             act.vin = vin_eff
+
+        # Time going backwards means that the simulation was reset (for instance
+        # with mj_resetData) without calling reset(): do it, so that a stateful
+        # control law restarts from the current state
+        if self.mujoco_data.time < self.last_ts:
+            self.reset()
 
         # Computing the control signal (when the actuator defines a max_current,
         # the firmware current limiter is applied here as a duty-cycle constraint)
         dt = self.mujoco_data.time - self.last_ts
         self.last_ts = self.mujoco_data.time
+        if dt <= 0.0 and getattr(act, "profile_acceleration", None) is not None:
+            # First update (or first one after a reset): no time has elapsed yet,
+            # but a firmware profile has to advance over the step about to be
+            # taken, as it does in the reference simulator
+            dt = self.mujoco_model.opt.timestep
         # A stateful control law keeps its state on the actuator, which is shared
         # with any other controller using the same Model: swap in our own state
         # around the call.
@@ -158,7 +179,7 @@ class MujocoController:
         self.control = control
 
         # Computing the applied torque
-        torque = act.compute_torque(control, True, q, dq)
+        torque = act.compute_torque(control, self.torque_enable, q, dq)
 
         # Restore original vin
         if self.vin_drop_resistance is not None:
@@ -249,9 +270,7 @@ class Simulator:
                 "length": testbench.length,
             }
         )
-        return pendulum.build_spec(
-            self.actuator, q_offset=self.model.q_offset.value
-        )
+        return pendulum.build_spec(self.actuator, q_offset=self.model.q_offset.value)
 
     def reset(self, q: float = 0.0, dq: float = 0.0):
         """(Re)build the environments and reset them to a given state.
@@ -329,8 +348,9 @@ class Simulator:
 
         :param goal_position: Target joint angle(s) [rad], scalar or per-environment.
         :param torque_enable: Whether the actuator is powered (scalar or per-env).
-            When ``False`` the applied torque is zeroed and only gravity and
-            friction act.
+            When ``False`` the actuator computes the torque it applies unpowered
+            (zero for most of them, a braking torque for some), as in the
+            reference simulator.
         :param dt: Timestep [s].
         """
         goal_position = np.broadcast_to(
@@ -344,9 +364,8 @@ class Simulator:
         for i, (mujoco_model, mujoco_data, controller) in enumerate(self.instances):
             mujoco_model.opt.timestep = dt
             controller.set_q_target(self.actuator, goal_position[i])
+            controller.torque_enable = bool(torque_enable[i])
             controller.update()
-            if not torque_enable[i]:
-                mujoco_data.ctrl[controller.act_indexes] = 0.0
             mujoco.mj_step(mujoco_model, mujoco_data)
 
         self.t += dt
@@ -445,8 +464,12 @@ def load_config(
             model = load_model_from_dict(value["model"])
             model.actuator.kp = kp
             model.actuator.vin = vin
-            model.actuator.error_gain = value["error_gain"]
-            model.actuator.max_pwm = value["max_pwm"]
+            # Optional overrides of the firmware constants calibrated in the
+            # actuator class (duty cycle per unit of kp * error, and maximum duty)
+            if "error_gain" in value:
+                model.actuator.error_gain = value["error_gain"]
+            if "max_pwm" in value:
+                model.actuator.max_pwm = value["max_pwm"]
 
             bam_controllers[key] = MujocoController(
                 model, dofs, mujoco_model, mujoco_data
