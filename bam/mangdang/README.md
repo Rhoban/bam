@@ -67,8 +67,8 @@ each processed log's `mass`, `arm_mass` and `length` from those keys into BAM's
 single-length pendulum with the same inertia and gravity torque.
 
 `--zero-dd` is the raw reading (deci-degrees) of the pendulum's downward pose.
-Measure it with the payload mounted: `python -m bam.mangdang.zero --id 8
---logdir raw` lifts the arm to each side, releases it and takes the midpoint
+Measure it with the payload mounted: `python -m bam.mangdang.zero --id 8`
+lifts the arm to each side, releases it and takes the midpoint
 of the rest positions, which cancels static friction.
 The recorder writes the firmware configuration to RAM before each run (nothing
 is saved to flash) and logs what the AT32 reads back (`at32_*` keys).
@@ -82,7 +82,8 @@ is saved to flash) and logs what the AT32 reads back (`at32_*` keys).
 - Trajectories: `lift_and_drop`, `sin_sin`, `sin_time_square`, `up_and_down`,
   plus a fifth per output, recorded in the logs with its goal positions: a
   small-amplitude sweep on id_1 (`abd_sweep`) and a walking-gait setpoint stream
-  on id_2 (`gait_hip`) and id_3 (`gait_knee`).
+  on id_2 (`gait_hip`) and id_3 (`gait_knee`). The recorder here plays BAM's
+  trajectories only, so new recordings have the first four.
 - Logs of 6 s (7 s for the gait streams), processed at 5 ms.
 - Pendulum: the payload's centre is 2 cm beyond the arm's end. The processed
   logs' `mass`, `arm_mass` and `length` come from `bam.mangdang.pendulum`, so
