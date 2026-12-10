@@ -74,9 +74,13 @@ class MD300Actuator(VoltageControlledActuator):
         cap = log.get("cur_cap_ma")
         self.max_pwm = max_pwm if cap is None else np.minimum(max_pwm, cap * scale)
         self.kd = log.get("at32_kd_position", log.get("kd", self.DEFAULT_KD))
+        # A recorded supply voltage overrides vin; where none was recorded
+        # (null, possibly only in some logs of a batch), vin is kept.
         supply = log.get("supply_v")
         if supply is not None:
-            self.vin = supply
+            supply = np.asarray(supply, dtype=object)
+            vin = np.where(np.equal(supply, None), self.vin, supply).astype(float)
+            self.vin = float(vin) if vin.ndim == 0 else vin
 
     def initialize(self):
         # Torque constant at the output [Nm/A]
