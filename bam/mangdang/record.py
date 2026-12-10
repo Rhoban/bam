@@ -29,15 +29,10 @@ Two logged quantities are estimates, and ``bam.fit`` uses neither:
 
 - ``duty_cycle`` in each entry, reconstructed with the firmware's law (see
   :meth:`Recorder.compute_duty_cycle`; control_mode 0 uses the reported
-  current); ``--live pwm_duty`` also logs the firmware's own duty per sample, and
+  current), and
 - ``q_offset``, the hold error during the pre-roll at goal 0.
 
-Current: ``load`` is the current as the AT32 reports it, the supply-side
-current ``I_motor * |duty|`` (see :func:`bam.mangdang.spi.motor_current_ma`).
-``--motor-current`` also reads ``pwm_duty`` after every sample and adds
-``load_motor``, the motor current ``load / |duty|``; the extra read slows the
-sampling (three USB round trips per sample instead of one), so it is off by
-default.
+Current: ``load`` is the current as the controller reports it.
 
 Use ``--dry-run`` to exercise the whole pipeline without hardware.
 """
@@ -55,10 +50,8 @@ from bam.mangdang.spi import (
     DEFAULT_SCALE_DD,
     DEFAULT_VIN,
     LIVE,
-    MIN_DUTY_FOR_CURRENT,
     PARAM,
     SpiMD300IO,
-    motor_current_ma,
     pick_port,
 )
 from bam.trajectory import trajectories
@@ -184,20 +177,6 @@ def build_parser() -> argparse.ArgumentParser:
         "(voltage mode); default: leave and log",
     )
     parser.add_argument(
-        "--motor-current",
-        dest="motor_current",
-        action="store_true",
-        help="also read pwm_duty every sample and log load_motor = load/|duty| (the AT32 reports "
-        "the supply-side current I_motor*|duty|); about 3x slower sampling",
-    )
-    parser.add_argument(
-        "--live",
-        type=str,
-        default="",
-        help="comma-separated live value names read after every sample (e.g. pwm_duty); "
-        "each costs one extra round trip per sample -- for probes, not full sweeps",
-    )
-    parser.add_argument(
         "--supply-v", type=float, default=None, help="bench supply voltage setting [V]"
     )
     parser.add_argument(
@@ -317,7 +296,7 @@ class Recorder:
             given, it is the sample and no extra round trip is made.
 
         :returns: Dict with ``position`` [rad], ``speed`` [rad/s],
-            ``duty_cycle``, ``load`` [mA of motor current], ``input_volts`` [V]
+            ``duty_cycle``, ``load`` [mA, as the controller reports it], ``input_volts`` [V]
             and ``temp``. The ``timestamp``, ``goal_position`` and
             ``torque_enable`` keys are added by the acquisition loop, which
             straddles the sample with two clock reads.
@@ -488,33 +467,24 @@ def run_trajectory(
     servo: int,
     recorder: Recorder,
     trajectory,
-    live: tuple = (),
-    motor_current: bool = False,
-) -> list[dict]:
-    """Play ``trajectory`` and return the timestamped entries.
+    entries: list[dict],
+) -> None:
+    """Play ``trajectory``, appending the timestamped entries to ``entries``
+    as they are captured (so the caller keeps them if this raises).
 
     Torque is toggled when the trajectory's enable flag flips, and the goal
     position is only commanded while torque is on — exactly like the Feetech
     recorder, so ``lift_and_drop`` still produces a free gravity drop.
-    ``live`` names AT32 live values read after every sample (one extra
-    transaction each) and stored under their name.
-
-    With ``motor_current`` (``live`` must then hold ``pwm_duty``)
-    the reported current ``load`` is supply-side, ``I_motor * |duty|``, and
-    ``load_motor`` = ``load / |duty|`` is added. The reported current describes
-    the state one transaction back, so it is divided by the duty read on the
-    previous sample (the first sample uses its own).
     """
-    entries: list[dict] = []
     start = time.perf_counter()
-    torque_enable = False
+    # Unknown until the first iteration applies the trajectory's state (the
+    # pre-roll leaves the torque on, which ``nothing`` must turn off).
+    torque_enable = None
     goal_position, _ = trajectory(0.0)
     # The AT32 answers a frame with the state it had when the PREVIOUS frame
     # arrived (a step's current appears one frame after it), so the feedback of
     # transaction k is stamped with transaction k-1's time, goal and enable.
     previous: tuple[float, float, bool] | None = None
-    supply = motor_current and "pwm_duty" in live
-    previous_duty: float | None = None
 
     while True:
         t = time.perf_counter() - start
@@ -530,6 +500,9 @@ def run_trajectory(
             else:
                 io.disable_torque([servo])
             torque_enable = new_enable
+            # The switch sent its own frames, so the next reply describes the
+            # state at the switch, not at the last sample: drop it.
+            previous = None
             time.sleep(CONTROL_PERIOD)
 
         goal_position = new_goal
@@ -544,13 +517,6 @@ def run_trajectory(
         if torque_enable:
             response = io.set_pos_dd(servo, io.rad_to_dd(goal_position))
         entry = recorder.read_data(response)
-        for name in live:
-            entry[name] = float(io.get_live(servo, LIVE[name])["val"])
-        if supply:
-            duty_now = entry["pwm_duty"]
-            duty = duty_now if previous_duty is None else previous_duty
-            previous_duty = duty_now
-            entry["load_motor"] = motor_current_ma(entry["load"], duty)
         t1 = time.perf_counter() - start
 
         this = ((t0 + t1) / 2.0, float(goal_position), bool(torque_enable))
@@ -570,21 +536,13 @@ def run_trajectory(
                 f"warning: speed {entry['speed']:.1f} rad/s exceeds the "
                 f"{MAX_ABSOLUTE_SPEED} rad/s safety limit"
             )
-        # The motor current is what heats the winding; below
-        # MIN_DUTY_FOR_CURRENT it is only a noise-amplified bound, so the
-        # reading itself is checked there.
-        checked = entry["load"]
-        if supply and abs(previous_duty or 0.0) >= MIN_DUTY_FOR_CURRENT:
-            checked = entry["load_motor"]
-        if abs(checked) > MAX_CURRENT_MA:
+        if abs(entry["load"]) > MAX_CURRENT_MA:
             raise RuntimeError(
                 f"current {entry['load']:.0f} mA exceeds the {MAX_CURRENT_MA} mA "
                 "safety limit; aborting and releasing torque"
             )
 
         time.sleep(CONTROL_PERIOD)
-
-    return entries
 
 
 def return_to_zero(io, servo: int, recorder: Recorder) -> None:
@@ -620,12 +578,7 @@ def main() -> None:
     live_cap = None
     temp_start = 0.0
     temp_live_start = temp_live_end = None
-    live = tuple(x.strip() for x in args.live.split(",") if x.strip())
-    if args.motor_current and "pwm_duty" not in live:
-        live = live + ("pwm_duty",)  # needed for the motor current
-    for name in live:
-        if name not in LIVE:
-            raise SystemExit(f"unknown live value {name!r}; known: {', '.join(LIVE)}")
+    completed = False
     try:
         recorder.q_offset = settle_and_measure_zero(io, args.id, trajectory)
         at32 = (
@@ -651,9 +604,8 @@ def main() -> None:
             f"temp {temp_start:.1f} C (live {temp_live_start})"
         )
 
-        entries = run_trajectory(
-            io, args.id, recorder, trajectory, live, args.motor_current
-        )
+        run_trajectory(io, args.id, recorder, trajectory, entries)
+        completed = True
         return_to_zero(io, args.id, recorder)
         if not args.dry_run:
             temp_live_end = read_temperature_live(io, args.id)
@@ -699,12 +651,14 @@ def main() -> None:
             "temp_start_c": temp_start,
             "temp_live_start_c": temp_live_start,
             "temp_live_end_c": temp_live_end,
-            "live_values": list(live),
+            "live_values": [],
             "sample_scheme": "set_pos_reply_lag1",
             "recorder_git": git_revision(),
             **{f"at32_{name}": value for name, value in at32.items()},
             "entries": entries,
         }
+        if not completed:
+            data["aborted"] = True
         with open(filename, "w") as logfile:
             json.dump(data, logfile)
         io.close()

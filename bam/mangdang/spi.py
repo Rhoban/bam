@@ -126,25 +126,6 @@ LIVE_BY_ID = {v: k for k, v in LIVE.items()}
 #: ids outside this range.
 LIVE_COUNT = 13
 
-#: ``present_cur_mA`` (the feedback current and live 7) is the **supply-side**
-#: current: the mid-pulse shunt reading times the PWM duty, ``I_motor * |duty|``.
-#: The motor current is therefore ``present_cur_mA / |duty|`` (see
-#: :func:`motor_current_ma`).
-#: Below this |duty| the division amplifies noise without bound; the motor
-#: current is computed with ``max(|duty|, MIN_DUTY_FOR_CURRENT)`` instead.
-MIN_DUTY_FOR_CURRENT = 0.05
-
-
-def motor_current_ma(reported_ma: float, duty: float) -> float:
-    """Motor current [mA] from a supply-side reading and the PWM duty.
-
-    ``reported_ma`` already carries the sign of the duty, so dividing by
-    ``|duty|`` keeps it. Below :data:`MIN_DUTY_FOR_CURRENT` the divisor is held
-    at that floor: the result is then a lower bound, not a measurement.
-    """
-    return float(reported_ma) / max(abs(float(duty)), MIN_DUTY_FOR_CURRENT)
-
-
 DEG2RAD = math.pi / 180.0
 RAD2DEG = 180.0 / math.pi
 
