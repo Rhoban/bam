@@ -9,9 +9,9 @@
 """Host driver for the MangDang MD-300-150 through an ESP32-S3 SPI bridge.
 
 Each MD-300-150 module has an AT32 microcontroller that drives its three
-outputs and speaks SPI. An ESP32-S3 running the bridge firmware (to be
-published) exposes up to four modules on a
-USB serial port. This module implements the host half of the bridge protocol::
+outputs and speaks SPI. An ESP32-S3 running the bridge firmware
+(https://github.com/mangdangroboticsclub/md300-bam-rig) exposes up to four
+modules on a USB serial port. This module implements the host half of the bridge protocol::
 
     request   10 bytes: 42 cmd servo 00 arg1:u16 arg2:u16 crc:u16
     response  14 bytes: 62 cmd servo status pos_dd:u16 cur_mA:i16 val:f32 crc:u16
@@ -27,8 +27,7 @@ potentiometer travel. :class:`SpiMD300IO` exposes that raw world, while its
 BAM-shaped methods convert to radians with ``0.0`` at the centre of travel.
 
 Firmware: the AT32 firmware must provide control_mode 1 and pwm_scale. Then control_mode 1 turns the PID output into duty with ``pwm_scale``
-(param 12), the live ids are 0..12, and the reported current is the
-supply-side current (see :func:`motor_current_ma`).
+(param 12) and the live ids are 0..12.
 
 Instantiating with ``dry_run=True`` returns a driver that answers every command
 with plausible synthetic data and never touches a serial port, so the recorder
@@ -278,10 +277,9 @@ class SpiMD300IO:
 
         #: Last commanded deci-degrees per servo, used by enable_torque.
         self._goal_dd: dict[int, int] = {}
-        #: Last (time, pos_dd) sample, used by read_present_velocity.
-        self._prev_t = 0.0
-        self._prev_dd: int | None = None
-        self._velocity = 0.0
+        #: Last (time, pos_dd) sample and smoothed velocity, per servo id.
+        self._prev: dict[int, tuple[float, int]] = {}
+        self._velocity: dict[int, float] = {}
         #: Boards (0..3) whose next feedback frame is not feedback: the first
         #: frame after a port open is stale, and the first after a config
         #: command carries the config reply in the board's first channel.
@@ -637,22 +635,12 @@ class SpiMD300IO:
         for servo in ids:
             response = self.ping(servo)
             t = time.monotonic()
-            dd = response["pos_dd"]
-            if self._prev_dd is not None and t > self._prev_t:
-                velocities.append(
-                    (dd - self._prev_dd) * 0.1 * DEG2RAD / (t - self._prev_t)
-                )
-                self._prev_dd, self._prev_t = dd, t
-            else:
-                self._prev_dd, self._prev_t = dd, t
-                velocities.append(0.0)
+            raw = self._raw_velocity(servo, response["pos_dd"], t)
+            velocities.append(0.0 if raw is None else raw)
         return velocities
 
     def get_present_current(self, ids) -> list[int]:
-        """Read the signed currents [mA] as the AT32 reports them.
-
-        That is the supply-side current; see :func:`motor_current_ma` for the
-        motor current."""
+        """Read the signed currents [mA] as the AT32 reports them."""
         return [int(self.ping(servo)["cur_mA"]) for servo in ids]
 
     def read_sample(self, servo: int, response: dict | None = None) -> dict:
@@ -678,15 +666,13 @@ class SpiMD300IO:
         t = time.monotonic()
         dd = response["pos_dd"]
 
-        speed = 0.0
-        if self._prev_dd is not None and t > self._prev_t:
-            speed = (dd - self._prev_dd) * 0.1 * DEG2RAD / (t - self._prev_t)
-        self._prev_dd, self._prev_t = dd, t
+        raw = self._raw_velocity(servo, dd, t)
+        speed = 0.0 if raw is None else raw
 
         return {
             "pos_dd": int(dd),
             "position": self.dd_to_rad(dd),
-            "current_mA": int(response["cur_mA"]),  # as reported (supply side)
+            "current_mA": int(response["cur_mA"]),  # as the controller reports it
             "speed": speed,
             "t": t,
         }
@@ -718,11 +704,21 @@ class SpiMD300IO:
         response = self.ping(servo)
         t = time.monotonic()
         dd = response["pos_dd"]
-        if self._prev_dd is not None and t > self._prev_t:
-            raw = (dd - self._prev_dd) * 0.1 * DEG2RAD / (t - self._prev_t)
-            self._velocity += alpha * (raw - self._velocity)
-        self._prev_dd, self._prev_t = dd, t
-        return self._velocity
+        raw = self._raw_velocity(servo, dd, t)
+        velocity = self._velocity.get(servo, 0.0)
+        if raw is not None:
+            velocity += alpha * (raw - velocity)
+            self._velocity[servo] = velocity
+        return velocity
+
+    def _raw_velocity(self, servo: int, dd: int, t: float) -> float | None:
+        """Finite difference [rad/s] against this servo's previous sample,
+        ``None`` for its first sample."""
+        prev = self._prev.get(servo)
+        self._prev[servo] = (t, dd)
+        if prev is None or t <= prev[0]:
+            return None
+        return (dd - prev[1]) * 0.1 * DEG2RAD / (t - prev[0])
 
     def scan(self) -> list[int]:
         """Probe every servo id and return those whose board answers."""
