@@ -15,7 +15,7 @@ midpoint cancels that offset. The result is the ``--zero-dd`` the recorder
 maps ``0 rad`` to, so logs are recorded around the true vertical whatever
 spline tooth the arm went on.
 
-    python -m bam.mangdang.zero --id 8 --logdir data_raw [--reps 3]
+    python -m bam.mangdang.zero --id 8 [--output zero.json] [--reps 3]
 
 Mount the arm with a payload heavy enough to fall on its own (never the bare
 arm) before running this. The servo is lifted to +/-60 deg from the current
@@ -42,7 +42,12 @@ parser = argparse.ArgumentParser(description="Two-sided rig zero for the MD-300-
 parser.add_argument("--id", type=int, required=True, help="bus id 1..12")
 parser.add_argument("--port", type=str, default=None)
 parser.add_argument("--baud", type=int, default=921600)
-parser.add_argument("--logdir", type=str, required=True, help="where zero.json goes")
+parser.add_argument(
+    "--output",
+    type=str,
+    default="zero.json",
+    help="result file; keep it out of the log directory, which bam.process reads",
+)
 parser.add_argument("--reps", type=int, default=3, help="settles per side")
 parser.add_argument("--lift-deg", type=float, default=60.0)
 parser.add_argument("--cur", type=int, default=600, help="current cap while lifting [mA]")
@@ -125,8 +130,8 @@ def main() -> None:
         "offset_from_centre_deg": (zero - io.scale_dd / 2.0) * 0.1,
         "date": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
-    os.makedirs(args.logdir, exist_ok=True)
-    path = os.path.join(args.logdir, "zero.json")
+    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
+    path = args.output
     with open(path, "w") as f:
         json.dump(result, f, indent=2)
     print(
