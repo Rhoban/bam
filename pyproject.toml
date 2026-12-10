@@ -48,6 +48,8 @@ identification = [
     "protobuf>=3.20",
     "dynamixel_sdk",
     "rustypot>=1.5.0",
+    # MD-300-150 recorder (SPI bridge over USB serial)
+    "pyserial",
     "optuna",
     "cmaes",
     "wandb",
