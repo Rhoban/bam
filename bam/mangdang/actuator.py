@@ -107,9 +107,10 @@ class MD300Actuator(VoltageControlledActuator):
         kt = self.model.kt.value
         R = self.model.R.value
         current = (control - self.model.kt_emf.value * dq) / R
-        powered = kt * current * torque_enable
+        enable = torque_enable * 1.0  # bool, array or tensor -> 0.0 / 1.0
+        powered = kt * current * enable
         brake = -kt * self.model.kt_emf.value * dq / R
-        return powered + brake * (1 - torque_enable)
+        return powered + brake * (1.0 - enable)
 
     def get_extra_inertia(self) -> float:
         return self.model.armature.value
