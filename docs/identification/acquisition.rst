@@ -231,7 +231,7 @@ The Dynamixel XL-330 is supported through the ``bam/dynamixel/``
 package. The physical test bench used for this motor is shown in
 :doc:`setup`.
 
-To record a full session for a 0.567 kg weight at the tip of a 0.17 m 
+To record a full session for a 0.159 kg weight at the tip of a 0.17 m 
 arm weighing 0.016 kg, the following command is used:
 
 .. code-block:: text
@@ -239,16 +239,18 @@ arm weighing 0.016 kg, the following command is used:
    uv run python -m bam.dynamixel.all_record \
        --port /dev/ttyUSB0 \
        --motor xl330 \
-       --mass 0.567 \
+       --mass 0.159 \
        --arm-mass 0.016 \
        --length 0.17 \
        --vin 7.5 \
        --logdir data_raw
 
 For the XL-330, ``all_record`` automatically sweeps the five P-gain values
-``[50, 100, 200, 300, 400]`` over the four trajectories, producing 20
-recordings in ``data_raw/``. By repeating the command for each mass/length 
-combination presented in :doc:`setup`, a complete dataset of 240 6s recordings is obtained.
+``[50, 100, 150, 200, 300]`` over the four trajectories, producing 20
+recordings in ``data_raw/``. The published XL-330 data used 12 mass/length
+combinations: 110, 140 and 170 mm arms (13.7, 15 and 16.4 g), each with 40, 59,
+117 and 159 g end loads, on a 7.5 V supply. By repeating the command for each of
+them, a complete dataset of 240 6s recordings is obtained.
 
 The video below shows the four trajectories being played on the XL-330 for a
 single P-gain value:
