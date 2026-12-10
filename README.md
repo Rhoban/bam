@@ -21,6 +21,7 @@ The friction model generally implemented in widely used simulators like MuJoCo o
   - eRob80:100
   - Feetech STS3215 (7.4V and 12V)
   - Waveshare ST3025
+  - MangDang MD-300-150
 - providing a simple API to use these models in MuJoCo CPU and MuJoCo Warp.
 
 ## 📖 Documentation
