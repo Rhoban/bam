@@ -23,6 +23,15 @@ Or, with `uv <https://docs.astral.sh/uv/>`_:
 
 BAM is compatible with mjlab 1.6.
 
+BAM uses the fused Warp path by default for supported CUDA tensors. It
+combines the DOF-friction constraint scan with the external torque calculation
+for load-dependent models. CPU tensors and Warp failures use a PyTorch
+fallback.
+
+The kernel uses the current PyTorch CUDA stream and supports CUDA Graph
+capture after warm-up. mjlab manages graph capture for the physics step
+automatically on supported CUDA installations.
+
 Registering the BAM init event
 ------------------------------
 
