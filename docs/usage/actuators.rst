@@ -17,6 +17,13 @@ that motor.
       - Description
       - Use in simulation
 
+    * - **MX-28**
+      -
+      - ``mx28``
+      - ROBOTIS Dynamixel MX-28, position control.
+        :doc:`Pendulum measurements, parameters and validation <../identification/mx28>`
+      - M1–M6
+
     * - **MX-64**
       - .. image:: ../_static/actuator_mx64.png
             :width: 120px

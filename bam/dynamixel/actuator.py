@@ -8,7 +8,7 @@
 
 import numpy as np
 from bam.message import yellow, print_parameter, bright
-from bam.actuator import VoltageControlledActuator, CurrentControlledActuator
+from bam.actuator import ArrayLike, CurrentControlledActuator, VoltageControlledActuator
 from bam.parameter import Parameter
 from bam.testbench import Testbench, Pendulum
 
@@ -42,6 +42,32 @@ class MXActuator(VoltageControlledActuator):
 
     def get_extra_inertia(self) -> float:
         return self.model.armature.value
+
+
+class MX28Actuator(MXActuator):
+    """MX-28 position controller with an identified duty-cycle gain ratio."""
+
+    def __init__(self, testbench_class: Testbench):
+        super().__init__(testbench_class)
+        self.vin = 12.0
+
+    def initialize(self):
+        super().initialize()
+        # Nominal resistance from the 12 V / 1.4 A stall rating.
+        self.model.R = Parameter(8.6, 4.0, 15.0)
+        self.model.error_gain_ratio = Parameter(1.0, 0.5, 1.5)
+
+    def compute_control(
+        self, q_target: ArrayLike, q: ArrayLike, dq: ArrayLike, dt: float
+    ) -> ArrayLike:
+        duty = (
+            (q_target - q)
+            * self.kp
+            * self.error_gain
+            * self.model.error_gain_ratio.value
+        )
+        self.duty_cycle = self.backend.clamp(duty, -self.max_pwm, self.max_pwm)
+        return self.vin * self.duty_cycle
 
 
 class XL320Actuator(VoltageControlledActuator):

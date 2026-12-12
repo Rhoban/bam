@@ -13,6 +13,7 @@ The friction model generally implemented in widely used simulators like MuJoCo o
 - proposing an identification pipeline to fit friction models from recorded trajectories,
 - providing a set of extended friction models that capture complex friction phenomena,
 - sharing a library of identified models for common servos:
+  - Dynamixel MX-28
   - Dynamixel MX-64
   - Dynamixel MX-106
   - Dynamixel XL-320

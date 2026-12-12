@@ -1,0 +1,17 @@
+{
+  "q_offset": -0.0071821246037431785,
+  "command_delay": 0.004097628514142851,
+  "kt": 1.8708384281767891,
+  "R": 10.626164993076959,
+  "armature": 0.002890816458105413,
+  "error_gain_ratio": 0.980558377154365,
+  "friction_base": 0.019546340361972066,
+  "friction_stribeck": 0.009629513365680005,
+  "load_friction_base": 0.16847296761974062,
+  "load_friction_stribeck": 0.0004286467926489101,
+  "dtheta_stribeck": 0.9983516199229804,
+  "alpha": 5.994665915384115,
+  "friction_viscous": 0.01466709806103276,
+  "model": "m4",
+  "actuator": "mx28"
+}

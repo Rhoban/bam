@@ -10,6 +10,7 @@ from .testbench import Pendulum
 from .erob.actuator import ErobActuator
 from .dynamixel.actuator import (
     MXActuator,
+    MX28Actuator,
     XL320Actuator,
     XL330Actuator,
     XL330CurrentActuator,
@@ -21,6 +22,7 @@ from .waveshare.actuator import ST3025Actuator
 
 actuators = {
     # Dynamixel MX series
+    "mx28": lambda: MX28Actuator(Pendulum),
     "mx64": lambda: MXActuator(Pendulum),
     "mx106": lambda: MXActuator(Pendulum),
     # Dynamixel XL series

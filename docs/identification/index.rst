@@ -71,3 +71,4 @@ the test bench, recording trajectories, and fitting a friction model.
    acquisition
    fitting
    contributing
+   mx28

@@ -1,0 +1,21 @@
+{
+  "q_offset": -0.006750176910392175,
+  "command_delay": 0.004160885075623768,
+  "kt": 1.8801262373452734,
+  "R": 10.70467377620363,
+  "armature": 0.0028488055429981003,
+  "error_gain_ratio": 0.9872402197596362,
+  "friction_base": 0.028171987084495878,
+  "friction_stribeck": 1.1232251133842553e-06,
+  "load_friction_motor": 0.16976506905257494,
+  "load_friction_external": 0.1729917444373663,
+  "load_friction_motor_stribeck": 2.6472225000682297e-05,
+  "load_friction_external_stribeck": 0.00013225592495485423,
+  "load_friction_motor_quad": 0.004182175266113277,
+  "load_friction_external_quad": 0.004498478794694567,
+  "dtheta_stribeck": 0.5447980440306399,
+  "alpha": 1.5186237680471817,
+  "friction_viscous": 0.01186081381354424,
+  "model": "m6",
+  "actuator": "mx28"
+}
