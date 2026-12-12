@@ -55,7 +55,7 @@ identification dependencies first (for a new environment, run
 
 .. code-block:: bash
 
-   echo 'ee34f9153aae5a927c690262d50acd32cd48523b619ebd40d28b4ffc0fcbfab8  mx28-logs.zip' | sha256sum -c -
+   echo '71725a60507b9d3a91ac367b6edcc792dd387e0d35654d67c1f9a0a433963ab7  mx28-logs.zip' | sha256sum -c -
    work=$(mktemp -d)
    python3 -m zipfile -e mx28-logs.zip "$work"
    mkdir -p "$work"/{processed,train,holdout}
