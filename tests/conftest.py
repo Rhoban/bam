@@ -31,6 +31,7 @@ SETUPS = {
     "mangdang_md300_id_2": dict(mass=0.061, arm_mass=0.016, length=0.12, kp=120.0),
     "mangdang_md300_id_3": dict(mass=0.061, arm_mass=0.016, length=0.12, kp=120.0),
     "mx106": dict(mass=0.5, arm_mass=0.05, length=0.15, kp=32.0),
+    "mx28": dict(mass=0.4110, arm_mass=0.0501, length=0.15, kp=8.0),
     "mx64": dict(mass=0.5, arm_mass=0.05, length=0.15, kp=32.0),
     "waveshare_st3025": dict(mass=0.2, arm_mass=0.01, length=0.15, kp=16.0),
     "xl320": dict(mass=0.1, arm_mass=0.01, length=0.1, kp=8.0),

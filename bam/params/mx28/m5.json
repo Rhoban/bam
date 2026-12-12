@@ -1,0 +1,19 @@
+{
+  "q_offset": -0.01049693328636564,
+  "command_delay": 0.004882336296429177,
+  "kt": 1.881100993121204,
+  "R": 11.120050564158683,
+  "armature": 0.002591616586943577,
+  "error_gain_ratio": 0.9802951213159559,
+  "friction_base": 0.02023261870058234,
+  "friction_stribeck": 0.008149265265797822,
+  "load_friction_motor": 1.7301184490502996e-05,
+  "load_friction_external": 0.2109937363452938,
+  "load_friction_motor_stribeck": 0.12213344567514162,
+  "load_friction_external_stribeck": 1.4725713201157358e-05,
+  "dtheta_stribeck": 0.999629015225079,
+  "alpha": 5.289156650660755,
+  "friction_viscous": 0.012838084484265802,
+  "model": "m5",
+  "actuator": "mx28"
+}

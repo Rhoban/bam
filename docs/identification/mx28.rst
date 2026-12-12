@@ -1,0 +1,129 @@
+Dynamixel MX-28 pendulum identification
+=======================================
+
+The six parameter sets in ``bam/params/mx28/`` were identified on one
+MX-28 in Protocol 1.0 position control. The model uses the MX-series
+proportional duty mapping with a fitted gain ratio. Each fit estimates
+the effective motor resistance between 4 and 15 ohms. The nominal value
+of 8.6 ohms comes from the 12 V, 1.4 A stall rating in the
+`ROBOTIS MX-28 specifications <https://emanual.robotis.com/docs/en/dxl/mx/mx-28/#specifications>`_.
+Fitting and scoring use the nominal supply setting (``vin`` = 12 V)
+in every log.
+
+.. note::
+
+   These measurements were taken with an MX-28 from a roughly 15-year-old
+   DARwIn-OP used to train a walking policy through reinforcement learning. A
+   new MX-28 may behave differently. Please use these results for reference
+   only.
+
+Bench conditions
+----------------
+
+.. list-table::
+   :header-rows: 1
+
+   * - Arm length (m)
+     - Arm mass (kg)
+     - End masses tested (kg)
+   * - 0.10
+     - 0.0495
+     - 0.1992, 0.4110, 0.6035
+   * - 0.15
+     - 0.0501
+     - 0.1992, 0.4110, 0.6035
+   * - 0.20
+     - 0.0516
+     - 0.4000, 0.6035
+
+Each of the eight configurations contains all combinations of four gains
+(4, 8, 16, 32) and four trajectories (``sin_sin``, ``lift_and_drop``,
+``up_and_down``, ``sin_time_square``). The position offset was zero.
+The files retain sample timestamps, torque-enable transitions and
+failed-read counts. The split tests generalization to a held-out gain
+on this motor and these loads.
+
+Reproduce the position errors
+-----------------------------
+
+Download `mx28-logs.zip <https://github.com/reason-rock/bam/releases/download/mx28-data-v1/mx28-logs.zip>`_ and place it
+in the repository root. Its 128 JSON recordings use sequential filenames.
+The commands below verify the archive, resample at 5 ms, and split by the
+gain recorded inside each file. Activate a Python 3.12 environment with the
+identification dependencies first (for a new environment, run
+``uv sync --extra identification`` and ``source .venv/bin/activate``).
+
+.. code-block:: bash
+
+   echo '71725a60507b9d3a91ac367b6edcc792dd387e0d35654d67c1f9a0a433963ab7  mx28-logs.zip' | sha256sum -c -
+   work=$(mktemp -d)
+   python3 -m zipfile -e mx28-logs.zip "$work"
+   mkdir -p "$work"/{processed,train,holdout}
+   python -m bam.process --raw "$work/data_raw" --logdir "$work/processed" --dt 0.005
+   python - "$work" <<'PY'
+   import json
+   import sys
+   from pathlib import Path
+
+   work = Path(sys.argv[1])
+   for path in (work / "processed").glob("*.json"):
+       split = "holdout" if json.loads(path.read_text())["kp"] == 8 else "train"
+       (work / split / path.name).symlink_to(path.resolve())
+   assert len(list((work / "train").glob("*.json"))) == 96
+   assert len(list((work / "holdout").glob("*.json"))) == 32
+   PY
+   for split in train holdout; do
+       python -m bam.mae --params bam/params/mx28 --logdir "$work/$split" --json "$work/$split.json"
+   done
+
+The reference simulator runs each full trajectory with simulated position
+control. Each score is the unweighted mean of the per-recording position
+MAEs, in radians. The fitted resistance depends on the friction model.
+It describes the actuator in simulation and was not measured at the motor
+windings.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Model
+     - Fitted R (ohms)
+     - Training (96 logs)
+     - Holdout, gain 8 (32 logs)
+   * - M1
+     - 12.35
+     - 0.0609
+     - 0.0757
+   * - M2
+     - 12.10
+     - 0.0606
+     - 0.0753
+   * - M3
+     - 10.69
+     - 0.0537
+     - 0.0650
+   * - M4
+     - 10.63
+     - 0.0535
+     - 0.0649
+   * - M5
+     - 11.12
+     - 0.0531
+     - 0.0644
+   * - M6
+     - 10.70
+     - 0.0537
+     - 0.0650
+
+To repeat identification, use all processed logs and pass the same
+validation gain to the fitter. Write new fits to a separate directory.
+Each model was fitted using CMA-ES for 6,000 trials. A new run can
+produce different parameters.
+
+.. code-block:: bash
+
+   mkdir "$work/refit"
+   for variant in m1 m2 m3 m4 m5 m6; do
+       python -m bam.fit --actuator mx28 --model "$variant" \
+           --logdir "$work/processed" --validation_kp 8 --trials 6000 \
+           --output "$work/refit/$variant.json"
+   done
