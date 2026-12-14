@@ -135,8 +135,9 @@ def test_current_controlled_clamps_to_current_limit():
     act = model.actuator
     act.vin = 1000.0  # the supply never limits here
     limit = model.current_limit.value
-    assert act.compute_control(10.0, 0.0, 0.0, 0.005) == pytest.approx(limit)
-    assert act.compute_control(-10.0, 0.0, 0.0, 0.005) == pytest.approx(-limit)
+    # An error large enough to saturate whatever the gain
+    assert act.compute_control(1000.0, 0.0, 0.0, 0.005) == pytest.approx(limit)
+    assert act.compute_control(-1000.0, 0.0, 0.0, 0.005) == pytest.approx(-limit)
 
 
 def test_current_controlled_is_bounded_by_the_supply():
@@ -180,3 +181,14 @@ def test_to_mujoco_rejects_erob():
 
     with pytest.raises(NotImplementedError):
         to_mujoco(make("erob80_50").actuator)
+
+
+def test_xl330_current_mode_error_gain():
+    # In current-based position control (mode 5), the firmware reads the output
+    # of the position controller as mA instead of PWM counts (issue #14): the gain
+    # is the one of position control (mode 3) times 885 / 1000, and matches the
+    # bench measurement (2.525e-3 A per unit of P gain and radian)
+    current = make("xl330i").actuator.error_gain
+    voltage = make("xl330").actuator.error_gain
+    assert current == pytest.approx(voltage * 885 / 1000)
+    assert current == pytest.approx(2.525e-3, rel=0.01)
