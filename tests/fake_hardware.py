@@ -7,10 +7,12 @@
   powered, and falls back towards 0 when not.
 - The fake drivers expose a FakeServo with the API each recorder uses: pypot's
   FeetechSTS3215IO, rustypot's Xl330PyController, the eRob etherban Client,
-  and a serial port for bam.dynamixel.dynamixel (dynamixel_sdk).
+  a serial port for bam.dynamixel.dynamixel (dynamixel_sdk), and one for
+  bam.unitree.digital_servo (pyserial).
 """
 
 import math
+import struct
 import types
 
 
@@ -255,3 +257,62 @@ def fake_etherban(servo):
     module = types.ModuleType("bam.erob.etherban")
     module.Client = Client
     return {"bam.erob.etherban": module}
+
+
+# ── pyserial (Unitree J288 and S288 digital servos) ─────────────────────────
+
+
+def fake_serial(servo, rotor_zero=2.0, encoder_zero=1.0):
+    """A serial module whose port answers the command frames of
+    bam.unitree.digital_servo with the state of servo. The arm hangs at
+    rotor_zero on the multi-turn rotor position, which is relative to power-up,
+    and at encoder_zero on the absolute output encoder [rad]."""
+    from bam.unitree import digital_servo as protocol
+
+    turn = 2 * math.pi
+
+    class Serial:
+        is_open = True
+
+        def __init__(self, port, baudrate, timeout):
+            servo.port = port
+
+        def reset_input_buffer(self):
+            pass
+
+        def write(self, frame):
+            assert frame[:2] == b"\xfe\xee"
+            assert struct.unpack("<I", frame[16:])[0] == protocol.crc32(frame[:16])
+            _, _, position, kp, _ = struct.unpack("<hhihh", frame[4:16])
+            servo.update()
+            # The reply gives the state before the command is applied: the id
+            # and mode (timeout bit clear), temperatures, supply (0.5 V units),
+            # torque, speed, rotor position, faults and output encoder (13 bits)
+            body = struct.pack(
+                "<BbBBhhiIHxx",
+                frame[2] & 0x7F,
+                30,
+                35,
+                50,
+                0,
+                round(servo.speed / protocol.SPEED_STEP),
+                round(
+                    (servo.position + rotor_zero) * protocol.GEAR_RATIO * 32768 / turn
+                ),
+                0,
+                round((servo.position + encoder_zero) % turn * 8192 / turn) % 8192,
+            )
+            self.reply = b"\xfc\xee" + body + struct.pack("<I", protocol.crc32(body))
+            servo.torque = (frame[2] >> 4) & 0x07 == protocol.MODE_FOC
+            servo.goal = position * turn / 32768 / protocol.GEAR_RATIO - rotor_zero
+            servo.kp = kp * protocol.KP_STEP
+
+        def read(self, size):
+            return self.reply
+
+        def close(self):
+            self.is_open = False
+
+    module = types.ModuleType("serial")
+    module.Serial = Serial
+    return {"serial": module}

@@ -65,6 +65,37 @@ def test_simulator_matches_reference(params):
         assert gap < TOLERANCE.get(trajectory, DEFAULT_TOLERANCE), trajectory
 
 
+def test_j288_simulator_matches_reference():
+    # The J288 has its own actuator and simulator on mjlab, which replay its
+    # firmware commands (see bam.unitree.mjlab)
+    from bam.unitree.mjlab import J288Simulator
+
+    from conftest import golden_logs
+    from make_golden import rollout
+
+    params = "unitree_j288/m6.json"
+    logs = golden_logs(params)
+    # A log with the per-step commands that bam.unitree.record writes: other
+    # gains than those of the log, a speed target and a feedforward torque
+    commands = logs["commands"] = golden_logs(params)["sin_time_square"]
+    goals = [entry["goal_position"] for entry in commands["entries"]]
+    speeds = np.gradient(goals, commands["dt"])
+    for k, entry in enumerate(commands["entries"]):
+        torque = 0.2 * np.sin(2 * np.pi * k * commands["dt"])
+        entry.update(kp=0.97, kd=0.05, goal_speed=speeds[k], goal_torque=torque)
+
+    simulator = J288Simulator(
+        str(PARAMS_ROOT / params), command_delay=True, device=DEVICE
+    )
+    positions, _, _ = simulator.rollout_logs(list(logs.values()))
+    for (trajectory, log), sim in zip(logs.items(), positions):
+        gap = np.mean(np.abs(np.array(sim) - rollout(params, log)))
+        assert gap < TOLERANCE.get(trajectory, DEFAULT_TOLERANCE), trajectory
+    # The commands matter: without them the arm ends up somewhere else
+    plain = rollout(params, logs["sin_time_square"])
+    assert np.mean(np.abs(np.array(positions[-1]) - plain)) > 0.05
+
+
 def test_simulator_batch_with_very_light_pendulums():
     # A very light pendulum (a log recorded without load) must not affect the
     # other logs of the batch
