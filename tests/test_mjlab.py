@@ -236,6 +236,28 @@ def test_unpowered_environments_apply_no_torque():
     assert abs(ctrl[0, 0]) > 0 and ctrl[1, 0] == 0
 
 
+def test_j288_unpowered_joints_are_braked(monkeypatch):
+    # Mode 0 shorts the windings of the J288. A joint is in mode 0 when its
+    # environment is unpowered, or when it is disabled with set_enabled
+    import bam.mjlab
+    from bam.unitree.mjlab import J288BamActuator, J288BamActuatorCfg
+
+    # make_scene builds its scene with the J288 config
+    monkeypatch.setattr(bam.mjlab, "BamActuatorCfg", J288BamActuatorCfg)
+    scene, sim, robot, actuator = make_scene(3, "unitree_j288")
+    assert isinstance(actuator, J288BamActuator)
+    target = torch.full((3, 1), 1.0, device=DEVICE)
+    step(scene, sim, robot, target, 20)
+    actuator.torque_enable[1] = False
+    actuator.set_enabled(torch.tensor([2], device=DEVICE), False)
+    velocity = robot.data.joint_vel[:, 0].cpu().numpy()
+    step(scene, sim, robot, target, 1)
+    ctrl = sim.data.ctrl[:, actuator.ctrl_ids][:, 0].cpu().numpy()
+    gain = actuator._bam_model.actuator.braking_gain()
+    assert velocity.min() > 0.5 and ctrl[0] > 0
+    assert ctrl[1:] == pytest.approx(-gain * velocity[1:], rel=1e-5)
+
+
 @pytest.mark.parametrize("params", ["feetech_sts3215_12V/m6.json", "mx64/m6.json"])
 def test_simulator_reset_period_matches_reference(params):
     from bam import simulate

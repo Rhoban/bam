@@ -295,7 +295,9 @@ With the resulting :class:`~bam.unitree.mjlab.J288BamActuator`:
   environment and per joint, at any step (the per-environment ``kp_scale`` and
   ``kd_scale`` still multiply them);
 - :meth:`~bam.unitree.mjlab.J288BamActuator.set_enabled` switches joints to
-  mode 0, in which the servo shorts its windings: the joint is braked, not free;
+  mode 0, in which the servo shorts its windings: the joint is braked, not free.
+  The per-environment ``torque_enable`` of :class:`~bam.mjlab.BamActuator` does
+  the same for every joint of an environment;
 - ``reported_torque`` and ``reported_speed`` are the motor torque and the
   filtered speed that the servo sends back, for observations.
 

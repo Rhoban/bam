@@ -18,7 +18,9 @@ scaling. What it adds:
   at any step (:meth:`J288BamActuator.set_joint_gains`), on top of the parent's
   per-environment ``kp_scale`` / ``kd_scale`` randomization (here ``kd_scale``
   scales the firmware damping gain, not back-EMF);
-* mode 0 per joint (:meth:`J288BamActuator.set_enabled`), which brakes;
+* mode 0 per joint (:meth:`J288BamActuator.set_enabled`), which brakes; the
+  per-environment ``torque_enable`` of the parent puts every joint of an
+  environment in mode 0;
 * :attr:`J288BamActuator.reported_torque` and
   :attr:`J288BamActuator.reported_speed`, the values the servo sends back, for
   observations.
@@ -138,7 +140,11 @@ class J288BamActuator(BamActuator):
             )
 
     def set_enabled(self, env_ids: torch.Tensor | slice, enabled) -> None:
-        """Mode 1 (``True``) or mode 0, shorted-winding braking (``False``)."""
+        """Mode 1 (``True``) or mode 0, shorted-winding braking (``False``).
+
+        Per environment and per joint. A joint is also in mode 0 while its
+        environment is unpowered (``torque_enable`` false).
+        """
         self.enabled[env_ids] = torch.as_tensor(
             enabled, dtype=torch.bool, device=self.enabled.device
         )
@@ -185,7 +191,9 @@ class J288BamActuator(BamActuator):
         act.w_des = cmd.velocity_target
         act.enabled = self.enabled
         control = act.compute_control(cmd.position_target, cmd.pos, cmd.vel, self._dt)
-        motor_torque = act.compute_torque(control, True, cmd.pos, cmd.vel)
+        # Mode 0 where the environment is unpowered (the parent's torque_enable)
+        # or the joint is disabled (set_enabled): the actuator combines the two.
+        motor_torque = act.compute_torque(control, self.torque_enable, cmd.pos, cmd.vel)
         self.reported_torque = act.reported_torque
         self.reported_speed = act.w_filtered
 
