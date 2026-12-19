@@ -261,9 +261,56 @@ Pass the config to the actuators of an mjlab entity:
 mjlab calls :meth:`~bam.mjlab.BamActuatorCfg.build` internally to create the
 :class:`~bam.mjlab.BamActuator` and wire it into the simulation graph.
 
+.. _unitree-j288-mjlab:
+
+Unitree J288
+------------
+
+The firmware of the Unitree J288 runs a hybrid control law: each command
+carries a target position, a target speed and a feedforward torque, with a
+position gain and a damping gain. :class:`~bam.mjlab.BamActuatorCfg` only sends
+the target position and cannot set the damping gain, so do not use it for the
+J288. Use :class:`bam.unitree.mjlab.J288BamActuatorCfg` instead. It takes every
+option described on this page, needs the same ``bam_init`` event, and adds the
+damping gain ``kd_fw``:
+
+.. code-block:: python
+
+   from bam.unitree.mjlab import J288BamActuatorCfg
+
+   actuator_cfg = J288BamActuatorCfg(
+      motor_name="unitree_j288",
+      model="m6",
+      target_names_expr=(r".*",),
+      kp_fw=0.97,  # position gain [N.m/rad], output side
+      kd_fw=0.02,  # damping gain [N.m.s/rad], output side
+      vin=24.0,    # supply voltage [V]
+   )
+
+With the resulting :class:`~bam.unitree.mjlab.J288BamActuator`:
+
+- the position, velocity and effort targets of mjlab are the target position,
+  the target speed and the feedforward torque of the firmware;
+- :meth:`~bam.unitree.mjlab.J288BamActuator.set_joint_gains` sets the gains per
+  environment and per joint, at any step (the per-environment ``kp_scale`` and
+  ``kd_scale`` still multiply them);
+- :meth:`~bam.unitree.mjlab.J288BamActuator.set_enabled` switches joints to
+  mode 0, in which the servo shorts its windings: the joint is braked, not free;
+- ``reported_torque`` and ``reported_speed`` are the motor torque and the
+  filtered speed that the servo sends back, for observations.
+
+The firmware controls the motor torque, so the supply voltage only bounds the
+torque at high speed: the voltage options above have little effect below that.
+
+To check a fit on mjlab, :class:`bam.unitree.mjlab.J288Simulator` rolls out logs
+recorded with ``bam.unitree.record``, replaying their commands at each step. It
+has the interface of :class:`bam.mjlab.Simulator`.
+
 API reference
 -------------
 
 - :class:`bam.mjlab.BamActuatorCfg`
 - :class:`bam.mjlab.BamActuator`
+- :class:`bam.unitree.mjlab.J288BamActuatorCfg`
+- :class:`bam.unitree.mjlab.J288BamActuator`
 - :func:`bam.model.load_model`
