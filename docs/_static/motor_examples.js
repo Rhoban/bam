@@ -13,6 +13,7 @@
     xl330: "XL-330",
     feetech_sts3215_7_4V: "STS3215 (7.4V)",
     feetech_sts3215_12V: "STS3215 (12V)",
+    unitree_j288: "J288",
     mangdang_md300_id_1: "MD-300-150 (id_1)",
     mangdang_md300_id_2: "MD-300-150 (id_2)",
     mangdang_md300_id_3: "MD-300-150 (id_3)",

@@ -69,6 +69,15 @@ and 12 V for ``feetech_sts3215_12V``). Set them to the values of your robot:
    model.actuator.kp = 16     # firmware P-gain, as configured on the servos
    model.actuator.vin = 12.0  # supply voltage [V]
 
+The Unitree J288 also has a damping gain, and its gains are those of the output
+side:
+
+.. code-block:: python
+
+   model = load_model(motor_name="unitree_j288", model="m6")
+   model.actuator.kp = 0.97  # position gain [N.m/rad]
+   model.actuator.kd = 0.02  # damping gain [N.m.s/rad]
+
 XML setup
 ---------
 

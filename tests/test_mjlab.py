@@ -65,6 +65,37 @@ def test_simulator_matches_reference(params):
         assert gap < TOLERANCE.get(trajectory, DEFAULT_TOLERANCE), trajectory
 
 
+def test_j288_simulator_matches_reference():
+    # The J288 has its own actuator and simulator on mjlab, which replay its
+    # firmware commands (see bam.unitree.mjlab)
+    from bam.unitree.mjlab import J288Simulator
+
+    from conftest import golden_logs
+    from make_golden import rollout
+
+    params = "unitree_j288/m6.json"
+    logs = golden_logs(params)
+    # A log with the per-step commands that bam.unitree.record writes: other
+    # gains than those of the log, a speed target and a feedforward torque
+    commands = logs["commands"] = golden_logs(params)["sin_time_square"]
+    goals = [entry["goal_position"] for entry in commands["entries"]]
+    speeds = np.gradient(goals, commands["dt"])
+    for k, entry in enumerate(commands["entries"]):
+        torque = 0.2 * np.sin(2 * np.pi * k * commands["dt"])
+        entry.update(kp=0.97, kd=0.05, goal_speed=speeds[k], goal_torque=torque)
+
+    simulator = J288Simulator(
+        str(PARAMS_ROOT / params), command_delay=True, device=DEVICE
+    )
+    positions, _, _ = simulator.rollout_logs(list(logs.values()))
+    for (trajectory, log), sim in zip(logs.items(), positions):
+        gap = np.mean(np.abs(np.array(sim) - rollout(params, log)))
+        assert gap < TOLERANCE.get(trajectory, DEFAULT_TOLERANCE), trajectory
+    # The commands matter: without them the arm ends up somewhere else
+    plain = rollout(params, logs["sin_time_square"])
+    assert np.mean(np.abs(np.array(positions[-1]) - plain)) > 0.05
+
+
 def test_simulator_batch_with_very_light_pendulums():
     # A very light pendulum (a log recorded without load) must not affect the
     # other logs of the batch
@@ -203,6 +234,28 @@ def test_unpowered_environments_apply_no_torque():
     step(scene, sim, robot, torch.full((2, 1), 1.0, device=DEVICE), 5)
     ctrl = sim.data.ctrl[:, actuator.ctrl_ids].cpu().numpy()
     assert abs(ctrl[0, 0]) > 0 and ctrl[1, 0] == 0
+
+
+def test_j288_unpowered_joints_are_braked(monkeypatch):
+    # Mode 0 shorts the windings of the J288. A joint is in mode 0 when its
+    # environment is unpowered, or when it is disabled with set_enabled
+    import bam.mjlab
+    from bam.unitree.mjlab import J288BamActuator, J288BamActuatorCfg
+
+    # make_scene builds its scene with the J288 config
+    monkeypatch.setattr(bam.mjlab, "BamActuatorCfg", J288BamActuatorCfg)
+    scene, sim, robot, actuator = make_scene(3, "unitree_j288")
+    assert isinstance(actuator, J288BamActuator)
+    target = torch.full((3, 1), 1.0, device=DEVICE)
+    step(scene, sim, robot, target, 20)
+    actuator.torque_enable[1] = False
+    actuator.set_enabled(torch.tensor([2], device=DEVICE), False)
+    velocity = robot.data.joint_vel[:, 0].cpu().numpy()
+    step(scene, sim, robot, target, 1)
+    ctrl = sim.data.ctrl[:, actuator.ctrl_ids][:, 0].cpu().numpy()
+    gain = actuator._bam_model.actuator.braking_gain()
+    assert velocity.min() > 0.5 and ctrl[0] > 0
+    assert ctrl[1:] == pytest.approx(-gain * velocity[1:], rel=1e-5)
 
 
 @pytest.mark.parametrize("params", ["feetech_sts3215_12V/m6.json", "mx64/m6.json"])

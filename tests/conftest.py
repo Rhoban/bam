@@ -32,6 +32,8 @@ SETUPS = {
     "mangdang_md300_id_3": dict(mass=0.061, arm_mass=0.016, length=0.12, kp=120.0),
     "mx106": dict(mass=0.5, arm_mass=0.05, length=0.15, kp=32.0),
     "mx64": dict(mass=0.5, arm_mass=0.05, length=0.15, kp=32.0),
+    # The J288 firmware also has a damping gain (kd)
+    "unitree_j288": dict(mass=0.4, arm_mass=0.017, length=0.15, kp=2.01, kd=0.05),
     "waveshare_st3025": dict(mass=0.2, arm_mass=0.01, length=0.15, kp=16.0),
     "xl320": dict(mass=0.1, arm_mass=0.01, length=0.1, kp=8.0),
     "xl330": dict(mass=0.1, arm_mass=0.01, length=0.1, kp=400.0),
@@ -56,6 +58,7 @@ def make_log(
     kp: float,
     vin: float | None = None,
     dt: float = DT,
+    kd: float | None = None,
 ) -> dict:
     """Build a processed log (as written by ``bam.process``) whose goal follows
     one of BAM's trajectories. The recorded position is the goal itself, which
@@ -83,6 +86,8 @@ def make_log(
     }
     if vin is not None:
         log["vin"] = vin
+    if kd is not None:
+        log["kd"] = kd
     return log
 
 
@@ -113,8 +118,13 @@ def params_path():
 #: motor run on all of them.
 MOTORS = sorted(SETUPS)
 
-#: The motors that mjlab supports (DC motors, not the eRob current drives)
-DC_MOTORS = [m for m in MOTORS if not m.startswith("erob")]
+#: The voltage-controlled DC motors, which the generic mjlab actuator supports.
+#: Not the eRob current drives, and not the J288: its firmware controls the
+#: motor torque (the supply voltage only bounds it), and its commands (damping
+#: gain, speed and torque targets) need bam.unitree.mjlab.J288BamActuator
+DC_MOTORS = [
+    m for m in MOTORS if not m.startswith("erob") and m != "unitree_j288"
+]
 
 
 def motor_log(motor: str, trajectory: str, duration: float, **overrides) -> dict:
@@ -128,6 +138,8 @@ def motor_model(motor: str, model: str = "m6"):
 
     m = load_model(motor_name=motor, model=model)
     m.actuator.kp = SETUPS[motor]["kp"]
+    if "kd" in SETUPS[motor]:
+        m.actuator.kd = SETUPS[motor]["kd"]
     return m
 
 
