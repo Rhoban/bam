@@ -48,8 +48,10 @@ identification = [
     "protobuf>=3.20",
     "dynamixel_sdk",
     "rustypot>=1.5.0",
-    # MD-300-150 recorder (SPI bridge over USB serial)
+    # MD-300-150 recorder (SPI bridge over USB serial) and Unitree J288 driver
     "pyserial",
+    # Unitree J288 control-law fit (bam.unitree.fit_control)
+    "scipy",
     "optuna",
     "cmaes",
     "wandb",

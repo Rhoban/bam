@@ -9,9 +9,11 @@
 The J288 reports its motor torque in every state frame, and that torque is a
 known function of the logged commands, position and speed plus four firmware
 and motor parameters: ``speed_filter_tau``, ``torque_limit``, ``R`` and ``ke``.
-Stage 1 fits those directly by regression on the logged torque (and on the
-servo's reported speed, which pins the filter), with no simulation. Stage 2 is
-BAM's usual fit with them held fixed::
+Stage 1 fits the first three directly by regression on the logged torque (and
+on the servo's reported speed, which pins the filter), with no simulation.
+``ke`` is held at its default: it only separates from ``R`` at the voltage
+limit, so add it with ``--fit`` for logs that reach that limit. Stage 2 is
+BAM's usual fit with the four held fixed::
 
     python -m bam.unitree.fit_control fit --logdir processed/ --output j288_control.json
     python -m bam.fit --actuator unitree_j288 --model m6 --logdir processed/ \\
@@ -42,6 +44,8 @@ from bam.unitree.digital_servo import TORQUE_STEP
 
 #: Parameters stage 1 can identify.
 CONTROL_PARAMETERS = ("speed_filter_tau", "torque_limit", "R", "ke")
+#: Those it fits by default: ke needs logs that reach the voltage limit.
+DEFAULT_FIT = ("speed_filter_tau", "torque_limit", "R")
 
 
 def make_model(params: str | None, model_name: str = "m6"):
@@ -87,7 +91,7 @@ def _logged(log: dict, key: str) -> np.ndarray:
 def fit_control(
     model,
     logs: list[dict],
-    fit: tuple[str, ...] = CONTROL_PARAMETERS,
+    fit: tuple[str, ...] = DEFAULT_FIT,
     speed_weight: float = 0.01,
     skip: float = 0.05,
 ) -> dict:
@@ -206,7 +210,7 @@ def main():
         "--model", default="m6", help="friction model when starting from defaults"
     )
     p_fit.add_argument(
-        "--fit", nargs="+", default=list(CONTROL_PARAMETERS), choices=CONTROL_PARAMETERS
+        "--fit", nargs="+", default=list(DEFAULT_FIT), choices=CONTROL_PARAMETERS
     )
     p_fit.add_argument("--speed-weight", type=float, default=0.01)
     p_fit.add_argument("--output", required=True, help="parameter file to write")

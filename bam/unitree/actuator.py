@@ -155,7 +155,9 @@ class J288Actuator(DCMotorActuator):
       ``kt / R`` enters the dynamics, so ``R`` carries the fit; ``kt`` keeps the
       current estimate (used by the battery-drop model) in amps.
     * ``R`` [Ohm]: output-referred winding resistance.
-    * ``ke`` [V/(rad/s)]: back-EMF constant.
+    * ``ke`` [V/(rad/s)]: back-EMF constant, fixed at the value given by
+      Unitree's rated no-load speeds (the recordings do not separate it from
+      ``R``, see :meth:`initialize`).
     * ``torque_limit`` [N.m]: firmware clamp on the motor torque.
     * ``speed_filter_tau`` [s]: time constant of the firmware speed filter.
     * ``armature`` [kg.m^2]: reflected rotor inertia.
@@ -207,7 +209,12 @@ class J288Actuator(DCMotorActuator):
 
         self.model.kt = Parameter(0.554, 0.3, 1.0, optimize=False)
         self.model.R = Parameter(2.7, 1.0, 8.0)
-        self.model.ke = Parameter(0.72, 0.55, 0.9)
+        # Not fitted: held at the value given by Unitree's rated no-load speeds.
+        # Below the voltage limit the logs only constrain ke / R, through the
+        # braking of mode 0 (kt * ke / R), and no recording reached that limit
+        # (peak 18.6 rad/s), so R carries the fit. Logs that reach it could
+        # identify ke: bam.unitree.fit_control fit --fit ... ke
+        self.model.ke = Parameter(0.72, 0.55, 0.9, optimize=False)
         self.model.torque_limit = Parameter(1.0, 0.8, 1.2)
         self.model.speed_filter_tau = Parameter(0.015, 0.002, 0.05)
         self.model.armature = Parameter(7.8e-4, 1e-5, 3e-3)
