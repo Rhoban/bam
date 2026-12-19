@@ -115,7 +115,6 @@ If you also wish to cite the software directly, you may use:
      author = {Duclusaud, Marc and Passault, Grégoire},
      license = {Apache-2.0},
      url = {https://github.com/Rhoban/bam},
-     version = {0.0.1},
      year = {2024}
    }
 

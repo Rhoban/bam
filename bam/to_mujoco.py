@@ -49,11 +49,15 @@ def voltage_controlled_to_mujoco(actuator: VoltageControlledActuator) -> dict:
 
     kt = actuator.model.kt.value
     R = actuator.model.R.value
+    # Identified scale on the firmware gain (Feetech, Waveshare), 1 otherwise
+    error_gain_ratio = getattr(actuator.model, "error_gain_ratio", None)
+    error_gain_ratio = 1.0 if error_gain_ratio is None else error_gain_ratio.value
 
     return {
         "forcerange": actuator.vin * kt / R,
         "armature": actuator.model.armature.value,
         "kp": actuator.error_gain
+        * error_gain_ratio
         * actuator.kp
         * actuator.vin
         * actuator.max_pwm

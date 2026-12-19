@@ -7,8 +7,24 @@
 #     http://www.apache.org/licenses/LICENSE-2.0
 
 import os
+import sys
 import numpy as np
 from dynamixel_sdk import *
+
+
+def set_low_latency(port: str) -> None:
+    """Set the low latency mode of a USB serial port, with setserial.
+
+    This only exists on Linux. On Windows, the latency timer of an FTDI adapter
+    is set in the device manager (port settings, advanced, latency timer: 1 ms);
+    on macOS, the FTDI driver uses a low latency by default.
+    """
+    if not sys.platform.startswith("linux"):
+        return
+    if os.system(f"setserial {port} low_latency") != 0:
+        raise Exception(
+            "Failed to set low latency mode (you can try: sudo apt install setserial)"
+        )
 
 # =============================================================================
 # Control table – Protocol V1 (MX / AX series)
@@ -65,11 +81,7 @@ class DynamixelActuatorV1:
     def __init__(self, port: str, id: int = 1):
         self.id = id
 
-        result = os.system(f"setserial {port} low_latency")
-        if result != 0:
-            raise Exception(
-                "Failed to set low latency mode (you can try: sudo apt install setserial)"
-            )
+        set_low_latency(port)
 
         self.portHandler = PortHandler(port)
         self.packetHandler = PacketHandler(1.0)
@@ -90,8 +102,8 @@ class DynamixelActuatorV1:
         )
 
     def set_goal_position(self, position: float):
-        # Position is a 12-bit value
-        position = int(4096 * (position / (2 * np.pi) + 0.5))
+        # Position is a 12-bit value (rounded to the nearest step)
+        position = int(np.clip(round(4096 * (position / (2 * np.pi) + 0.5)), 0, 4095))
 
         # Set goal position
         self.packetHandler.write2ByteTxOnly(
@@ -108,15 +120,16 @@ class DynamixelActuatorV1:
         position = (data[1] << 8) | data[0]
         position = 2 * np.pi * ((position / 4096) - 0.5)
 
-        # Speed is a 10-bit value, units are 0.11 rpm per step
+        # Speed is a 10-bit value, units are 0.11 rpm per step, and bit 10 is the
+        # direction (1024 to 2047 are clockwise)
         speed = (data[3] << 8) | data[2]
-        if speed > 1024:
+        if speed >= 1024:
             speed = -(speed - 1024)
         speed = speed * 0.11 * 2 * np.pi / 60.0
 
         # Applied "load"
         load = (data[5] << 8) | data[4]
-        if load > 1024:
+        if load >= 1024:
             load = -(load - 1024)
 
         # Voltage is a byte value, units are 0.1 V
@@ -149,12 +162,7 @@ class DynamixelXL320:
     def __init__(self, port: str, id: int = 1):
         self.id = id
 
-        result = os.system(f"setserial {port} low_latency")
-        if result != 0:
-            raise Exception(
-                "Failed to set low latency mode "
-                "(you can try: sudo apt install setserial)"
-            )
+        set_low_latency(port)
 
         self.portHandler = PortHandler(port)
         self.packetHandler = PacketHandler(2.0)  # Protocol 2.0 mandatory
@@ -169,7 +177,7 @@ class DynamixelXL320:
     @staticmethod
     def _rad_to_raw(position: float) -> int:
         """Convert radians to XL-320 raw position (0–1023, centre = 0 rad)."""
-        raw = int(
+        raw = round(
             position * (XL320_RESOLUTION / (XL320_RANGE_DEG * np.pi / 180.0))
             + XL320_CENTER
         )
@@ -237,8 +245,10 @@ class DynamixelXL320:
             speed_rpm: Speed in RPM (0 = maximum, 114 = approx. max).
                        The sign is ignored; always positive in joint mode.
         """
-        raw = int(abs(speed_rpm) / 0.111)
-        raw = int(np.clip(raw, 0, 1023))
+        raw = int(np.clip(round(abs(speed_rpm) / 0.111), 0, 1023))
+        if raw == 0 and speed_rpm != 0:
+            # 0 means "maximum speed": a slow non-zero speed gets the slowest step
+            raw = 1
         self.packetHandler.write2ByteTxOnly(
             self.portHandler, self.id, XL320_ADDR_MOVING_SPEED, raw
         )

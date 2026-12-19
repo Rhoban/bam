@@ -57,10 +57,17 @@ class Pendulum:
         """
         total_mass = self.mass + self.arm_mass
         # Center of mass along the (downward) arm: rod contributes at l/2, the
-        # tip mass at l.
-        com_z = (
-            -(self.mass * self.length + self.arm_mass * self.length / 2.0) / total_mass
-        )
+        # tip mass at l. A pendulum without mass (a log recorded with no load)
+        # has no gravity torque and no inertia. MuJoCo rejects a massless body,
+        # so it is given a negligible mass at the pivot, where it adds neither.
+        if total_mass > 0.0:
+            com_z = (
+                -(self.mass * self.length + self.arm_mass * self.length / 2.0)
+                / total_mass
+            )
+        else:
+            total_mass = 1e-9
+            com_z = 0.0
         # Inertia about the pivot, shifted to the COM with the parallel axis theorem.
         inertia_pivot = (
             self.mass * self.length**2 + (self.arm_mass / 3.0) * self.length**2

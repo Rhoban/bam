@@ -61,7 +61,9 @@ class Client:
         amps = max(-max_amps, min(max_amps, amps))
         self.set_order(index, "torque", amps)
 
-    def stop(self, index: int):
+    def release(self, index: int):
+        """Zero torque on one motor (formerly stop(index), which was shadowed by
+        stop(), the method that stops the communication loop)."""
         self.set_order(index, "torque", 0.0)
 
     def send(self):

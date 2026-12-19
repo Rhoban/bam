@@ -18,7 +18,7 @@ arg_parser.add_argument("--length", type=float, required=True)
 arg_parser.add_argument("--motor", type=str, required=True)
 arg_parser.add_argument("--port", type=str, default="/dev/ttyUSB0")
 arg_parser.add_argument("--logdir", type=str, required=True)
-arg_parser.add_argument("--vin", type=float, required=False, default=15.0)
+arg_parser.add_argument("--vin", type=float, required=True, help="Supply voltage [V], written to the log: the model uses it")
 arg_parser.add_argument("--speak", action="store_true")
 args = arg_parser.parse_args()
 
@@ -26,7 +26,7 @@ KPS = {
     "mx64": [4, 8, 16, 32],
     "mx106": [4, 8, 16, 32],
     "xl320": [4, 8, 16, 32],
-    "xl330": [50, 100, 200, 300, 400],
+    "xl330": [50, 100, 150, 200, 300],
     "xl330i": [50, 100, 200, 300, 400],
 }
 

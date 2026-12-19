@@ -98,10 +98,9 @@ class Bus:
     def __init__(self, port: str, id: int, low_latency: bool = True):
         if low_latency:
             # Same as DynamixelActuatorV1.__init__: the logs were recorded this way
-            if os.system(f"setserial {port} low_latency") != 0:
-                raise Exception(
-                    "Failed to set low latency mode (you can try: sudo apt install setserial)"
-                )
+            from bam.dynamixel.dynamixel import set_low_latency
+
+            set_low_latency(port)
 
         from rustypot import Xl330PyController
 

@@ -116,6 +116,10 @@ Once these modules are written, recording should be done using the following com
 with each length/mass combination. Don't forget to update the mass, length, and arm mass 
 parameters for each recording. 
 
+``--vin`` is required: give the voltage of the supply the motor is powered from
+during the recording (a stable bench supply is recommended). It is written to
+each log, and the model uses it as the supply voltage of the motor.
+
 .. warning::
 
    The P-gain values used in the ``<manufacturer>/record.py`` file are 
@@ -159,6 +163,28 @@ Each recording produces one JSON file:
 
 Entries are logged at the firmware's native rate, which is not necessarily
 constant. The processing step resamples them to a fixed timestep.
+
+For the Feetech STS3215, a log can also hold the registers of the firmware
+acceleration profile, with the values in effect during the recording:
+``"acceleration"`` (address 41), ``"maximum_acceleration"`` (address 85) and
+optionally ``"acceleration_multiplier"`` (address 86).
+``bam.feetech.record`` reads the first two from the servo before each
+recording and stores them. When they are present the profile is simulated with
+these values (see :ref:`sts3215-acceleration-profile`); without them it is not
+modelled. Either all the logs of a directory should provide them, or none.
+
+.. note::
+
+   The recorder stores the registers as read from the servo. A new value of
+   register 85 only takes effect once register 41 is written, so write 85
+   first, then 41, before recording.
+
+``bam.feetech.record`` talks to the servo with the ``support-feetech-sts3215``
+branch of pypot, which is not on PyPI. Install it with:
+
+.. code-block:: bash
+
+   uv pip install "pypot @ git+https://github.com/pollen-robotics/pypot@support-feetech-sts3215"
 
 Checking jitter
 ---------------
@@ -205,7 +231,7 @@ The Dynamixel XL-330 is supported through the ``bam/dynamixel/``
 package. The physical test bench used for this motor is shown in
 :doc:`setup`.
 
-To record a full session for a 0.567 kg weight at the tip of a 0.17 m 
+To record a full session for a 0.159 kg weight at the tip of a 0.17 m 
 arm weighing 0.016 kg, the following command is used:
 
 .. code-block:: text
@@ -213,16 +239,18 @@ arm weighing 0.016 kg, the following command is used:
    uv run python -m bam.dynamixel.all_record \
        --port /dev/ttyUSB0 \
        --motor xl330 \
-       --mass 0.567 \
+       --mass 0.159 \
        --arm-mass 0.016 \
        --length 0.17 \
        --vin 7.5 \
        --logdir data_raw
 
 For the XL-330, ``all_record`` automatically sweeps the five P-gain values
-``[50, 100, 200, 300, 400]`` over the four trajectories, producing 20
-recordings in ``data_raw/``. By repeating the command for each mass/length 
-combination presented in :doc:`setup`, a complete dataset of 240 6s recordings is obtained.
+``[50, 100, 150, 200, 300]`` over the four trajectories, producing 20
+recordings in ``data_raw/``. The published XL-330 data used 12 mass/length
+combinations: 110, 140 and 170 mm arms (13.7, 15 and 16.4 g), each with 40, 59,
+117 and 159 g end loads, on a 7.5 V supply. By repeating the command for each of
+them, a complete dataset of 240 6s recordings is obtained.
 
 The video below shows the four trajectories being played on the XL-330 for a
 single P-gain value:

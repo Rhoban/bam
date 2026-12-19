@@ -151,10 +151,10 @@ class XL330CurrentActuator(CurrentControlledActuator):
             UNTESTED. The bus-current hypothesis is inferred from position-mode
             data (the ``|duty| ~ sqrt(|error|)`` relationship), not yet confirmed
             by a direct torque measurement, and this model has not been validated
-            by a full identification against held-out xl330i data. The math is
-            unit-tested for self-consistency and the numpy path runs, but the
-            torch/mjlab path has not been executed on a real tensor backend.
-            Treat the resulting parameters and simulations as provisional.
+            by a full identification against held-out xl330i data. The test
+            suite only checks that the numpy and torch backends compute the same
+            values. Treat the resulting parameters and simulations as
+            provisional.
         """
         if control is None:
             return 0.0

@@ -21,7 +21,7 @@ Or, with `uv <https://docs.astral.sh/uv/>`_:
 
    uv add "better-actuator-models[mjlab]"
 
-BAM is compatible with mjlab 1.3.
+BAM is compatible with mjlab 1.6.
 
 Registering the BAM init event
 ------------------------------
@@ -78,8 +78,10 @@ which actuated joints this config controls.
 Voltage and P-gain overrides
 -----------------------------
 
-By default, the supply voltage and firmware P-gain are read from the
-parameter JSON. They can be overridden at config level:
+The parameter JSON does not store the supply voltage and firmware P-gain: by
+default, the actuator class defaults are used (for instance 12 V and a P-gain
+of 32 for ``feetech_sts3215_12V``). Set them to the values of your robot at
+config level:
 
 .. code-block:: python
 
@@ -89,6 +91,21 @@ parameter JSON. They can be overridden at config level:
       target_names_expr=(r".*",),
       vin=7.5,      # supply voltage [V]
       kp_fw=125.0,  # firmware P-gain
+   )
+
+For the Feetech STS3215, the firmware acceleration profile can be enabled the
+same way with ``profile_acceleration`` [rad/s²] (see
+:ref:`sts3215-acceleration-profile`):
+
+.. code-block:: python
+
+   from bam.feetech.actuator import STS3215Actuator
+
+   actuator_cfg = BamActuatorCfg(
+      motor_name="feetech_sts3215_12V",
+      model="m6",
+      target_names_expr=(r".*",),
+      profile_acceleration=STS3215Actuator.register_acceleration(254, 254),
    )
 
 Domain randomization
@@ -217,11 +234,12 @@ Leave both at ``0`` (default) to disable delay entirely.
 Passing the config to an Entity
 --------------------------------
 
-Pass the config to the ``actuator_cfgs`` argument of an mjlab ``Entity``:
+Pass the config to the actuators of an mjlab entity:
 
 .. code-block:: python
 
-   import mjlab
+   import mujoco
+   from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
 
    actuator_cfg = BamActuatorCfg(
       motor_name="{actuator}",
@@ -235,9 +253,9 @@ Pass the config to the ``actuator_cfgs`` argument of an mjlab ``Entity``:
       delay_max_lag=3,
    )
 
-   entity = mjlab.Entity(
-      xml_path="robot.xml",
-      actuator_cfgs=(actuator_cfg,),
+   entity_cfg = EntityCfg(
+      spec_fn=lambda: mujoco.MjSpec.from_file("robot.xml"),
+      articulation=EntityArticulationInfoCfg(actuators=(actuator_cfg,)),
    )
 
 mjlab calls :meth:`~bam.mjlab.BamActuatorCfg.build` internally to create the

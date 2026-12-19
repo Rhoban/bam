@@ -131,6 +131,8 @@ class Steps(Trajectory):
         for i in range(len(stages) - 1):
             if stages[i][0] <= t <= stages[i + 1][0]:
                 return stages[i][1], True
+        # Before the first stage or after the last one, hold the nearest
+        return (stages[0][1] if t < stages[0][0] else stages[-1][1]), True
 
 class SinSin(Trajectory):
     """Multi-frequency trajectory: :math:`\\sin(t)\\cdot\\pi/2 + \\sin(5t)\\cdot 0.5\\cdot\\sin(2t)`.

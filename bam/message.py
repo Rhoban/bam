@@ -7,6 +7,7 @@
 #     http://www.apache.org/licenses/LICENSE-2.0
 
 import os
+import sys
 from colorama import Fore, Back, Style
 
 
@@ -41,8 +42,8 @@ def success(text):
 
 
 def die(message):
-    print(error(message))
-    exit()
+    error(message)
+    sys.exit(1)
 
 
 def print_parameter(name, value, infos=None, warning=None):

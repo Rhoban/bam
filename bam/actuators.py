@@ -15,6 +15,7 @@ from .dynamixel.actuator import (
     XL330CurrentActuator,
 )
 from .feetech.actuator import STS3215Actuator
+from .mangdang.actuator import MD300Actuator
 from .unitree.actuator import J288Actuator, J288Pendulum, UnitreeGo1Actuator
 from .waveshare.actuator import ST3025Actuator
 
@@ -31,8 +32,13 @@ actuators = {
     "erob80_50": lambda: ErobActuator(Pendulum, damping=1.0),
     # Feetech STS3215
     "sts3215": lambda: STS3215Actuator(Pendulum),
+    "sts3215_12v": lambda: STS3215Actuator(Pendulum, vin=12.0),
     # Waveshare ST3025
     "waveshare_st3025": lambda: ST3025Actuator(Pendulum),
+    # MangDang MD-300-150 (outputs id_1, id_2 and id_3)
+    "mangdang_md300_id_1": lambda: MD300Actuator(Pendulum),
+    "mangdang_md300_id_2": lambda: MD300Actuator(Pendulum),
+    "mangdang_md300_id_3": lambda: MD300Actuator(Pendulum),
     # Unitree Go1
     "unitree_go1": lambda: UnitreeGo1Actuator(Pendulum),
     # Unitree J288 digital servo

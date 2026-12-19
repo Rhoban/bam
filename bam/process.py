@@ -37,12 +37,13 @@ for logfile in glob.glob(f"{args.raw}/*.json"):
         entry_2 = data["entries"][frame + 1]
         new_entry = {}
 
+        span = entry_2["timestamp"] - entry_1["timestamp"]
+        # Two entries with the same timestamp: take the first one
+        ratio = (t - entry_1["timestamp"]) / span if span > 0 else 0.0
         for key in entry_1:
             if key == "timestamp":
                 continue
-            new_entry[key] = entry_1[key] + (entry_2[key] - entry_1[key]) * (
-                t - entry_1["timestamp"]
-            ) / (entry_2["timestamp"] - entry_1["timestamp"])
+            new_entry[key] = entry_1[key] + (entry_2[key] - entry_1[key]) * ratio
 
         new_entry["torque_enable"] = (
             True if (new_entry["torque_enable"] > 0.5) else False
