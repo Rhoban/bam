@@ -54,10 +54,13 @@ def test_torque_disabled(actuator):
     assert act.compute_torque(control, False, 0.0, 0.0) == 0.0
 
 
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
 @pytest.mark.parametrize("actuator", sorted(actuators))
-def test_torch_backend_matches_numpy(actuator):
+def test_torch_backend_matches_numpy(actuator, device):
     # The mjlab backend evaluates the same control law on torch tensors
     torch = pytest.importorskip("torch")
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("No Torch GPU backend available")
     rng = np.random.default_rng(1)
     q_target, q, dq = rng.normal(size=(3, 8, 2))
 
@@ -70,12 +73,20 @@ def test_torch_backend_matches_numpy(actuator):
 
     act.backend = TorchBackend()
     model.reset()
-    t = lambda x: torch.as_tensor(x, dtype=torch.float64)  # noqa: E731
+    def t(x):
+        return torch.as_tensor(x, dtype=torch.float64, device=device)
+
     control_t = act.compute_control(t(q_target), t(q), t(dq), 0.005)
     torque_t = act.compute_torque(control_t, True, t(q), t(dq))
 
-    np.testing.assert_allclose(np.asarray(control_t), control, rtol=1e-12, atol=1e-12)
-    np.testing.assert_allclose(np.asarray(torque_t), torque, rtol=1e-12, atol=1e-12)
+    assert control_t.device.type == device
+    assert torque_t.device.type == device
+    np.testing.assert_allclose(
+        control_t.detach().cpu().numpy(), control, rtol=1e-12, atol=1e-12
+    )
+    np.testing.assert_allclose(
+        torque_t.detach().cpu().numpy(), torque, rtol=1e-12, atol=1e-12
+    )
 
 
 def test_voltage_controlled_saturates_at_max_pwm():
