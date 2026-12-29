@@ -13,6 +13,13 @@ import json
 import numpy as np
 import argparse
 
+from bam import message
+
+# The first sample of a recording comes a few milliseconds after its start, and
+# the values at t = 0 are extrapolated from the first two samples. Beyond this
+# delay [s], the extrapolation would be meaningless.
+MAX_START_DELAY = 0.02
+
 arg_parser = argparse.ArgumentParser()
 arg_parser.add_argument("--raw", type=str, required=True)
 arg_parser.add_argument("--logdir", type=str, required=True)
@@ -28,6 +35,16 @@ for logfile in glob.glob(f"{args.raw}/*.json"):
     duration = data["entries"][-1]["timestamp"]
     print(f"* Processing {logfile} with duration {duration:.2f}s")
     ts = np.arange(0.0, duration, args.dt)
+    start = data["entries"][0]["timestamp"]
+    if start > MAX_START_DELAY:
+        print(
+            message.yellow(
+                f"WARNING: the first sample comes after {start:.2f}s, the processed log "
+                "starts there. bam.fit shortens all the logs to the shortest one: "
+                "consider removing this log, or recording it again"
+            )
+        )
+        ts = ts[ts >= start]
     frame = 0
 
     for t in ts:
