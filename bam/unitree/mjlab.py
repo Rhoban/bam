@@ -369,11 +369,16 @@ class J288Simulator(BamSimulator):
             device=self.device,
         )
         scene.initialize(sim.mj_model, sim.model, sim.data)
+        # The pendulum inertial and the constants that recompute_constants derives
+        # from it are per-env (see bam.mjlab.Simulator._build).
         sim.expand_model_fields(
             (
                 "body_mass",
                 "body_ipos",
                 "body_inertia",
+                "body_subtreemass",
+                "body_invweight0",
+                "dof_invweight0",
                 "dof_frictionloss",
                 "dof_damping",
             )

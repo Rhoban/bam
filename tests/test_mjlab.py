@@ -96,6 +96,22 @@ def test_j288_simulator_matches_reference():
     assert np.mean(np.abs(np.array(positions[-1]) - plain)) > 0.05
 
 
+def test_j288_simulator_batch_with_very_light_pendulums():
+    # As below, with the J288 simulator, which builds its own scene
+    from bam.unitree.mjlab import J288Simulator
+
+    from conftest import make_log
+
+    params = str(PARAMS_ROOT / "unitree_j288/m6.json")
+    normal = make_log("sin_time_square", 2.0, 0.4, 0.017, 0.15, kp=2.01, kd=0.05)
+    empty = make_log("sin_time_square", 2.0, 0.0, 0.0, 0.1, kp=2.01, kd=0.05)
+    simulator = J288Simulator(params, command_delay=True, device=DEVICE)
+    alone, _, _ = simulator.rollout_logs([normal])
+    batch, _, _ = simulator.rollout_logs([empty, normal])
+    assert all(np.all(np.isfinite(p)) for p in batch)
+    np.testing.assert_allclose(batch[1], alone[0], atol=1e-4)
+
+
 def test_simulator_batch_with_very_light_pendulums():
     # A very light pendulum (a log recorded without load) must not affect the
     # other logs of the batch
