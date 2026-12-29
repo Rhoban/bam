@@ -83,7 +83,7 @@ def test_simulator_batch_with_very_light_pendulums():
     np.testing.assert_allclose(batch[1], alone[0], atol=1e-4)
 
 
-def make_scene(num_envs, motor="feetech_sts3215_12V", **cfg):
+def make_scene(num_envs, motor="feetech_sts3215_12V", *, model="m6", **cfg):
     """A scene of num_envs single-joint pendulums driven by a BamActuator."""
     import mujoco
 
@@ -96,7 +96,7 @@ def make_scene(num_envs, motor="feetech_sts3215_12V", **cfg):
     setup = SETUPS[motor]
     actuator_cfg = BamActuatorCfg(
         motor_name=motor,
-        model="m6",
+        model=model,
         target_names_expr=(r".*",),
         kp_fw=setup["kp"],
         **cfg,
@@ -128,6 +128,17 @@ def step(scene, sim, robot, target, steps):
         scene.write_data_to_sim()
         sim.step()
         scene.update(dt=0.005)
+
+
+@pytest.mark.parametrize("model", ["m1", "m2"])
+def test_load_independent_actuator_does_not_scan_constraints(model, monkeypatch):
+    def unexpected_scan(*args):
+        pytest.fail("A load-independent model must not scan friction constraints")
+
+    monkeypatch.setattr(BamActuator, "_dof_friction_force", unexpected_scan)
+    scene, sim, robot, _ = make_scene(2, model=model)
+    step(scene, sim, robot, torch.full((2, 1), 0.5, device=DEVICE), 3)
+    assert torch.isfinite(robot.data.joint_pos).all()
 
 
 @pytest.mark.parametrize("motor", DC_MOTORS)

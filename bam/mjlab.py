@@ -32,6 +32,7 @@ Usage example — custom JSON path::
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -82,6 +83,7 @@ def bam_init(env, env_ids=None) -> None:
 # ``efc.id`` of such a constraint is the DOF index and its Jacobian is a unit row
 # on that DOF, so it contributes exactly ``efc.force`` to ``qfrc_constraint``.
 _FRICTION_DOF_CONSTRAINT = int(mujoco.mjtConstraint.mjCNSTR_FRICTION_DOF)
+_logger = logging.getLogger(__name__)
 
 
 @dataclass(kw_only=True)
@@ -262,6 +264,7 @@ class BamActuator(Actuator):
 
         self._num_envs: int = 0
         self._friction_fields_checked: bool = False
+        self._warp_friction_failed = False
 
     # ─────────────────────────────────────────────────────────────────────────
     # mjlab interface
@@ -490,7 +493,7 @@ class BamActuator(Actuator):
     def _compute_friction_budget(
         self,
         motor_torque: torch.Tensor,
-        external_torque: torch.Tensor,
+        external_torque: torch.Tensor | None,
         stribeck_coeff: torch.Tensor,
     ) -> torch.Tensor:
         """Velocity-independent friction budget — shape ``(N, J)``.
@@ -515,6 +518,7 @@ class BamActuator(Actuator):
             frictionloss = frictionloss + stribeck_coeff * bam.friction_stribeck.value
 
         if bam.load_dependent:
+            assert external_torque is not None
             if bam.directional:
                 # m5/m6 — directional gearbox torque
                 gearbox_torque = torch.abs(
@@ -625,6 +629,32 @@ class BamActuator(Actuator):
             return x[...]
         return torch.as_tensor(x, device=self._device)
 
+    def _constraint_friction_inputs(self):
+        assert self._data is not None
+        efc = self._data.efc
+        return (
+            self._as_tensor(efc.type),
+            self._as_tensor(efc.id),
+            self._as_tensor(efc.force),
+            self._as_tensor(self._data.nefc),
+        )
+
+    def _can_use_warp_friction(self, efc_type, efc_id, efc_force, nefc) -> bool:
+        return (
+            efc_force.is_cuda
+            and efc_force.dtype == torch.float32
+            and not (torch.is_grad_enabled() and efc_force.requires_grad)
+            and not torch.are_deterministic_algorithms_enabled()
+            and efc_type.dtype == efc_id.dtype == nefc.dtype == torch.int32
+            and not self._warp_friction_failed
+        )
+
+    def _disable_warp_friction(self) -> None:
+        self._warp_friction_failed = True
+        _logger.warning(
+            "Warp DOF-friction scan failed. Falling back to Torch.", exc_info=True
+        )
+
     def _dof_friction_force(self, nv: int) -> torch.Tensor:
         """Per-DOF force produced by our own ``dof_frictionloss`` constraints.
 
@@ -636,12 +666,16 @@ class BamActuator(Actuator):
         :class:`bam.mujoco.MujocoController`, used to strip the friction
         contribution out of ``qfrc_constraint``.
         """
-        assert self._data is not None
-        efc = self._data.efc
-        efc_type = self._as_tensor(efc.type)  # (N, njmax) int
-        efc_id = self._as_tensor(efc.id)  # (N, njmax) int
-        efc_force = self._as_tensor(efc.force)  # (N, njmax) float
-        nefc = self._as_tensor(self._data.nefc)  # (N,) int
+        efc_type, efc_id, efc_force, nefc = self._constraint_friction_inputs()
+        if self._can_use_warp_friction(efc_type, efc_id, efc_force, nefc):
+            try:
+                from ._mjlab_friction import friction_force
+
+                return friction_force(
+                    efc_type, efc_id, efc_force, nefc, nv, _FRICTION_DOF_CONSTRAINT
+                )
+            except Exception:
+                self._disable_warp_friction()
 
         n_worlds, n_max = efc_type.shape
         # Only the first nefc[w] rows of each world are valid; the rest is stale.
@@ -659,6 +693,36 @@ class BamActuator(Actuator):
         )
         qfrc_friction.scatter_add_(1, idx, contrib)
         return qfrc_friction
+
+    def _external_torque(self) -> torch.Tensor:
+        assert self._data is not None and self._dof_ids is not None
+        bias = self._as_tensor(self._data.qfrc_bias)
+        constraint = self._as_tensor(self._data.qfrc_constraint)
+        dofs = self._dof_ids
+        nv = bias.shape[-1]
+        if (
+            bias.is_cuda
+            and bias.dtype == constraint.dtype == torch.float32
+            and dofs.dtype == torch.int64
+            and not (
+                torch.is_grad_enabled() and (bias.requires_grad or constraint.requires_grad)
+            )
+            and not self._warp_friction_failed
+        ):
+            try:
+                from ._mjlab_friction import MAX_FUSED_DOFS, external_torque
+
+                if nv <= MAX_FUSED_DOFS and dofs.numel() <= MAX_FUSED_DOFS:
+                    inputs = self._constraint_friction_inputs()
+                    if self._can_use_warp_friction(*inputs):
+                        return external_torque(
+                            *inputs, _FRICTION_DOF_CONSTRAINT, bias, constraint, dofs
+                        )
+            except Exception:
+                self._disable_warp_friction()
+
+        friction = self._dof_friction_force(nv)
+        return (-bias[:, dofs] + constraint[:, dofs]) - friction[:, dofs]
 
     # ─────────────────────────────────────────────────────────────────────────
     # Main compute — shape (num_envs, num_joints) throughout
@@ -748,15 +812,7 @@ class BamActuator(Actuator):
         # constraint force we injected via dof_frictionloss on the previous solve
         # — otherwise the load-dependent friction terms would feed back on
         # themselves. This mirrors bam.mujoco.MujocoController.
-        qfrc_bias = self._as_tensor(self._data.qfrc_bias)  # (N, nv)
-        qfrc_constraint = self._as_tensor(self._data.qfrc_constraint)  # (N, nv)
-        nv = qfrc_bias.shape[-1]
-        qfrc_friction = self._dof_friction_force(nv)  # (N, nv)
-        external_torque = (
-            -qfrc_bias[:, self._dof_ids]
-            + qfrc_constraint[:, self._dof_ids]
-            - qfrc_friction[:, self._dof_ids]
-        )  # (N, J)
+        external_torque = self._external_torque() if bam.load_dependent else None
 
         # ── 4. Stribeck coefficient ───────────────────────────────────────────
         # (N, J); zero tensor when model has no stribeck (unused in budget)
