@@ -237,6 +237,65 @@ def test_erob_recorder(tmp_path, monkeypatch, servo):
     check_pipeline(tmp_path, monkeypatch, raw, "erob80_50")
 
 
+def unitree_fakes(monkeypatch, clock, servo):
+    serial = fake_hardware.fake_serial(servo, rotor_zero=2.0, encoder_zero=1.0)
+    monkeypatch.setitem(sys.modules, "serial", serial["serial"])
+    # The J288 tools time their loop with time.perf_counter
+    monkeypatch.setattr(time, "perf_counter", clock.time)
+
+
+def test_unitree_j288_recorder(tmp_path, monkeypatch, clock, servo):
+    from bam.unitree.digital_servo import sent_gains
+
+    unitree_fakes(monkeypatch, clock, servo)
+    # The hanging angle, as bam.unitree.calibrate stores it
+    zero_file = tmp_path / "zero.json"
+    json.dump({"method": "level", "output_encoder_zero": 1.0}, open(zero_file, "w"))
+    raw = tmp_path / "raw"
+    run_module(
+        monkeypatch, "bam.unitree.record",
+        "--port", "/dev/fake", "--zero-file", str(zero_file), "--mass", "0.4",
+        "--arm-mass", "0.017", "--length", "0.15", "--mass-inertia", "1.5e-4",
+        "--logdir", str(raw), "--profile", "sin_sin", "--kp", "2", "--kd", "0.05",
+    )  # fmt: skip
+
+    log = recorded_log(raw)
+    assert servo.port == "/dev/fake" and not servo.torque
+    assert log["motor"] == "unitree_j288" and log["aborted"] is None
+    assert (log["mass"], log["length"], log["mass_inertia"]) == (0.4, 0.15, 1.5e-4)
+    # The gains are logged as the servo receives them (kp 2 is sent as 31 counts)
+    assert (log["kp"], log["kd"]) == sent_gains(2.0, 0.05) != (2.0, 0.05)
+    assert log["vin"] == 25.0
+    # The rotor position of the hanging arm, recovered from the output encoder
+    assert log["zero_position"] == pytest.approx(2.0, abs=1e-3)
+    check_entries(log, "sin_sin")
+    # The commands and readings the J288 model replays and is scored against
+    assert {"kp", "kd", "goal_speed", "goal_torque", "torque", "reported_speed"} <= (
+        log["entries"][0].keys()
+    )
+    check_pipeline(tmp_path, monkeypatch, raw, "unitree_j288")
+
+
+def test_unitree_j288_calibration(tmp_path, monkeypatch, clock, servo):
+    unitree_fakes(monkeypatch, clock, servo)
+    servo.TIME_CONSTANT = float("inf")  # a bare arm stays where it is put
+    # Where the arm is put at each prompt: roughly down, then horizontal on
+    # each side with a small error of the level
+    placements = iter([0.2, np.pi / 2 + 0.004, -np.pi / 2 + 0.002])
+    monkeypatch.setattr(
+        "builtins.input", lambda prompt: setattr(servo, "position", next(placements))
+    )
+    zero_file = tmp_path / "zero.json"
+    run_module(
+        monkeypatch, "bam.unitree.calibrate", "--port", "/dev/fake",
+        "--output", str(zero_file),
+    )  # fmt: skip
+    zero = json.load(open(zero_file))
+    # The hanging angle is the mean of what the two sides give
+    assert zero["output_encoder_zero"] == pytest.approx(1.003, abs=1e-3)
+    assert zero["side_spread"] == pytest.approx(0.002, abs=1e-3)
+
+
 @pytest.mark.parametrize(
     "module, args, expected",
     [
