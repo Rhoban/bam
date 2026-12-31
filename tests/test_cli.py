@@ -103,6 +103,32 @@ def test_process_with_repeated_timestamps(tmp_path):
     assert all(np.isfinite(e["position"]) for e in entries)
 
 
+@pytest.mark.parametrize("delay", [0.01, 0.3])
+def test_process_with_a_late_first_sample(tmp_path, delay):
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    log = make_log("sin_sin", 1.0, 0.2, 0.01, 0.15, kp=8, dt=0.002)
+    del log["dt"]
+    log["entries"] = [e for e in log["entries"] if e["timestamp"] >= delay]
+    # Measurement noise on the first sample, which an extrapolation amplifies
+    log["entries"][0]["position"] += 0.01
+    json.dump(log, open(raw / "0.json", "w"))
+    processed = tmp_path / "processed"
+    processed.mkdir()
+    out = run("bam.process", "--raw", str(raw), "--logdir", str(processed), cwd=tmp_path)
+    entries = json.load(open(processed / "0.json"))["entries"]
+    positions = [e["position"] for e in log["entries"]]
+    late = delay > 0.02
+    assert ("WARNING" in out) == late
+    if late:
+        # Nothing is made up before the first sample
+        assert entries[0]["timestamp"] == pytest.approx(delay, abs=0.005)
+        assert min(positions) <= entries[0]["position"] <= max(positions)
+    else:
+        assert entries[0]["timestamp"] == 0.0
+    np.testing.assert_allclose(np.diff([e["timestamp"] for e in entries]), 0.005)
+
+
 @pytest.mark.parametrize("start_method", ["default", "spawn"])
 def test_fit_with_workers_then_continue_the_study(tmp_path, raw_logs, start_method):
     # The workers must work with any multiprocessing start method: "spawn" is

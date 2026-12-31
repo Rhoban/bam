@@ -211,7 +211,10 @@ Resample raw logs to a constant timestep before fitting:
 
 ``--dt`` is the target timestep in seconds. The
 script linearly interpolates between consecutive entries and writes one
-processed JSON per raw file into ``data_processed/``.
+processed JSON per raw file into ``data_processed/``. If the first sample of a
+recording comes late (more than 20 ms after the start), the processed log starts
+at this sample and a warning is printed. As ``bam.fit`` shortens all the logs to
+the shortest one, it is better to remove such a log or to record it again.
 
 Plotting
 --------
