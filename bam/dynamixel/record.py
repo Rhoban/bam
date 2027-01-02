@@ -24,8 +24,12 @@ arg_parser.add_argument("--logdir", type=str, required=True)
 arg_parser.add_argument("--trajectory", type=str, default="lift_and_drop")
 arg_parser.add_argument("--motor", type=str, required=True)
 arg_parser.add_argument("--kp", type=int, default=32)
+arg_parser.add_argument("--kd", type=int, default=0, help="D gain, xl330i only (the other models have no D term)")
 arg_parser.add_argument("--vin", type=float, required=True, help="Supply voltage [V], written to the log: the model uses it")
 args = arg_parser.parse_args()
+
+if args.kd != 0 and args.motor != "xl330i":
+    arg_parser.error(f"--kd is only supported for xl330i, not {args.motor}")
 
 if args.trajectory not in trajectories:
     raise ValueError(f"Unknown trajectory: {args.trajectory}")
@@ -64,6 +68,9 @@ if args.motor in _XL330_MOTORS:
             c.write_goal_position(ID, goal_position)
         c.write_torque_enable(ID, torque_enable)
         c.write_position_p_gain(ID, args.kp)
+        # Always write the D gain: its default is not 0 in current-based position
+        # mode
+        c.write_position_d_gain(ID, args.kd)
 else:
     # The XL-320 only speaks protocol 2.0, with its own control table; the MX
     # series use protocol 1.0. Both drivers have the same methods.
@@ -92,6 +99,8 @@ data = {
     "trajectory": args.trajectory,
     "entries": [],
 }
+if args.motor == "xl330i":
+    data["kd"] = args.kd
 
 while time.time() - start < trajectory.duration:
     t = time.time() - start

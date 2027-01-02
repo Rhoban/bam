@@ -102,6 +102,11 @@ config level:
       kp_fw=125.0,  # firmware P-gain
    )
 
+For a servo with a firmware D gain, such as ``xl330i`` (an XL330 in current-based
+position mode), set it with ``kd_fw``. The per-environment ``kd_scale`` of
+:meth:`~bam.mjlab.BamActuator.set_gains` then scales that gain, as it does for the
+J288; without one, it scales the back-EMF damping.
+
 For the Feetech STS3215, the firmware acceleration profile can be enabled the
 same way with ``profile_acceleration`` [rad/s²] (see
 :ref:`sts3215-acceleration-profile`):

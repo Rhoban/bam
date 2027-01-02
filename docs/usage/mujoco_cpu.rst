@@ -78,6 +78,14 @@ side:
    model.actuator.kp = 0.97  # position gain [N.m/rad]
    model.actuator.kd = 0.02  # damping gain [N.m.s/rad]
 
+Current-controlled Dynamixel servos (``xl330i``: an XL330 in current-based
+position mode) have a D gain too, 0 by default. Set it to the register's value:
+
+.. code-block:: python
+
+   model.actuator.kp = 400  # Position P Gain
+   model.actuator.kd = 570  # Position D Gain
+
 XML setup
 ---------
 
@@ -273,6 +281,9 @@ for each actuator (``error_gain``, the duty cycle per unit of ``kp`` times the
 position error, and ``max_pwm``, the maximum duty cycle between 0 and 1) are
 used unless a group overrides them with its own ``error_gain`` and ``max_pwm``
 keys.
+
+:func:`~bam.mujoco.load_config` also takes ``kd``, for actuators that model a
+firmware D gain.
 
 ``controllers`` is a dict keyed by group name; ``dof_to_controller`` maps each
 DOF name back to its group.

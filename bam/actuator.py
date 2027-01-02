@@ -343,18 +343,32 @@ class VoltageControlledActuator(DCMotorActuator):
 
 
 class CurrentControlledActuator(DCMotorActuator):
-    """Current-controlled servo with a firmware P-position controller.
+    """Current-controlled servo with a firmware P or PD position controller.
 
-    The controller outputs a target current proportional to position error,
-    clipped by a user-configurable current cap, then by what the H-bridge can
-    physically deliver.
+    The controller outputs a target current, clipped by a user-configurable
+    current cap, then by what the H-bridge can physically deliver. The target
+    current is:
+
+    * P (``kd`` = 0, the default): proportional to the position error.
+    * PD: the same, plus a term proportional to the rate of change of the
+      position error. This requires the previous goal, so :meth:`compute_control`
+      is stateful (see :attr:`q_target_last`).
 
     :param testbench_class: Testbench class (see :class:`Actuator`).
     :param vin: Supply voltage [V], used to compute the current saturation.
     :param kp: Firmware proportional gain.
     :param error_gain: Converts ``kp * Δq`` to a target current [A].
     :param max_pwm: Maximum duty cycle magnitude (default 1.0).
+    :param kd: Firmware derivative gain (default 0, no D term).
+    :param velocity_error_gain: Converts ``kd * d(Δq)/dt`` to a target current [A].
     """
+
+    stateful = True
+
+    #: Period of the firmware control loop [s], only used by the D term: the
+    #: firmware sees a new goal as a change within one period. Override it in a
+    #: subclass if the servo differs.
+    FIRMWARE_DT: float = 0.001
 
     def __init__(
         self,
@@ -363,10 +377,60 @@ class CurrentControlledActuator(DCMotorActuator):
         kp: float,
         error_gain: float = 1.0,
         max_pwm: float = 1.0,
+        kd: float = 0.0,
+        velocity_error_gain: float = 1.0,
     ):
         super().__init__(testbench_class, vin, kp)
         self.error_gain = error_gain
         self.max_pwm = max_pwm
+        self.kd = kd
+        self.velocity_error_gain = velocity_error_gain
+
+        # Goal of the previous timestep, None until the first compute_control()
+        self.q_target_last: ArrayLike | None = None
+
+        # Environments whose previous goal has to be forgotten, see reset()
+        self._to_reset_env_ids: list = []
+
+    def load_log(self, log: dict):
+        super().load_log(log)
+        # Recordings made without a D gain do not mention it
+        self.kd = log.get("kd", 0.0)
+
+    def reset(self, env_ids=...) -> None:
+        """Forget the previous goal, so that the next one is not seen as a jump.
+
+        :param env_ids: Environments to reset, ``...`` (default) for all of them.
+        """
+        if env_ids is ...:
+            self.q_target_last = None
+            self._to_reset_env_ids.clear()
+        else:
+            self._to_reset_env_ids.append(env_ids)
+
+    def get_state(self):
+        return self.q_target_last, list(self._to_reset_env_ids)
+
+    def set_state(self, state) -> None:
+        q_target_last, to_reset_env_ids = (None, []) if state is None else state
+        self.q_target_last = q_target_last
+        self._to_reset_env_ids = list(to_reset_env_ids)
+
+    def _goal_step(self, q_target: ArrayLike, q: ArrayLike, dt: float) -> ArrayLike:
+        """Motion of the goal since the previous timestep [rad]."""
+        # A new array of the batch's shape: callers may update q_target in place
+        q_target = q_target + 0.0 * q
+        last = q_target if self.q_target_last is None else self.q_target_last
+        if self._to_reset_env_ids and self.q_target_last is not None:
+            last = last + 0.0  # the array may be held by a saved state
+            for env_ids in self._to_reset_env_ids:
+                last[env_ids] = q_target[env_ids]
+        self._to_reset_env_ids.clear()
+
+        # If no time has elapsed, the motion is left for the next timestep
+        elapsed = np.all(np.asarray(dt) > 0)
+        self.q_target_last = q_target if elapsed else last
+        return q_target - last if elapsed else 0.0 * q_target
 
     def control_unit(self) -> str:
         return "amps"
@@ -378,27 +442,46 @@ class CurrentControlledActuator(DCMotorActuator):
     def compute_control(
         self, q_target: ArrayLike, q: ArrayLike, dq: ArrayLike, dt: float
     ) -> ArrayLike | None:
-        """Compute the current command from position error.
+        """Compute the current command from the position error, and from its rate
+        of change if ``kd`` is not 0.
 
-        Clips the P-controller output by the ``current_limit`` parameter, then
+        Clips the controller output by the ``current_limit`` parameter, then
         by what the H-bridge can deliver given the supply voltage.
+
+        D term: when the goal changes, the firmware sees the whole change within
+        one control period (:attr:`FIRMWARE_DT`), which the simulation timestep may
+        exceed. The current due to the goal's motion is therefore computed over
+        one such period, clipped to the current limit, then averaged over the
+        timestep. Without clipping this is exactly ``kd * d(q_target)/dt``.
+
+        This is stateful: it must be called once per timestep, in order.
 
         :param q_target: Target joint angle(s) [rad].
         :param q: Current joint angle(s) [rad].
         :param dq: Current joint velocity(ies) [rad/s].
-        :param dt: Timestep [s] (unused here).
+        :param dt: Timestep [s].
         :returns: Target current [A].
         """
         kt = self.model.kt.value
         R = self.model.R.value
+        current_limit = self.model.current_limit.value
 
-        # Target current using simple P controller
-        current = (q_target - q) * self.kp * self.error_gain
+        # Target current: P on the error, D on the joint's part of its rate
+        damping_gain = self.kd * self.velocity_error_gain
+        current = (q_target - q) * self.kp * self.error_gain - damping_gain * dq
+
+        # D on the goal's part of the error rate: clipped over the tick in which
+        # the goal moves, then averaged over the timestep
+        goal_step = self._goal_step(q_target, q, dt)
+        tick = np.minimum(self.FIRMWARE_DT, dt)
+        if np.all(np.asarray(dt) > 0):
+            goal_current = self.backend.clamp(
+                damping_gain * goal_step / tick, -current_limit, current_limit
+            )
+            current = current + goal_current * (tick / dt)
 
         # Maximum current allowed by the user to avoid heating
-        current = self.backend.clamp(
-            current, -self.model.current_limit.value, self.model.current_limit.value
-        )
+        current = self.backend.clamp(current, -current_limit, current_limit)
 
         # Physical PWM limit (voltage bounded by the battery) — applied last, since
         # the firmware can't limit the current beyond it. The duty cycle feeding

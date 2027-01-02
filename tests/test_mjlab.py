@@ -141,9 +141,9 @@ def make_scene(num_envs, motor="feetech_sts3215_12V", *, model="m6", **cfg):
     from mjlab.sim import MujocoCfg, Simulation, SimulationCfg
 
     setup = SETUPS[motor]
+    if "json_path" not in cfg:
+        cfg.update(motor_name=motor, model=model)
     actuator_cfg = BamActuatorCfg(
-        motor_name=motor,
-        model=model,
         target_names_expr=(r".*",),
         kp_fw=setup["kp"],
         **cfg,
@@ -243,6 +243,74 @@ def test_gains_per_environment():
     assert pos[1].item() < pos[0].item()
     actuator.reset_gains(torch.tensor([1]))
     assert actuator.kp_scale[1, 0].item() == 1.0
+
+
+@pytest.fixture
+def xl330i(tmp_path):
+    """The published XL330 parameters, for current-based position mode."""
+    import json
+
+    params = json.load(open(PARAMS_ROOT / "xl330/m6.json"))
+    path = tmp_path / "xl330i.json"
+    json.dump({**params, "actuator": "xl330i"}, open(path, "w"))
+    return str(path)
+
+
+def test_current_controlled_kd_matches_reference(xl330i):
+    # Logs with different firmware gains, one of them without a D gain
+    from bam import simulate
+    from bam.mjlab import Simulator
+
+    from conftest import make_log
+
+    args = ("sin_time_square", 2.0, 0.1, 0.01, 0.1)
+    logs = [
+        make_log(*args, kp=400.0, vin=5.2, dt=0.002),
+        make_log(*args, kp=200.0, kd=520.0, vin=5.2, dt=0.002),
+        make_log(*args, kp=400.0, kd=850.0, vin=5.2, dt=0.002),
+    ]
+    positions, _, _ = Simulator(xl330i, command_delay=True, device=DEVICE).rollout_logs(
+        logs
+    )
+    for log, sim in zip(logs, positions):
+        reference, _, _ = simulate.Simulator(load_model(xl330i)).rollout_log(
+            log, simulate_control=True
+        )
+        assert np.mean(np.abs(np.array(sim) - reference)) < DEFAULT_TOLERANCE
+
+
+@pytest.mark.parametrize("kd_fw", [None, 570.0])
+def test_kd_scale_of_a_current_controlled_actuator(xl330i, kd_fw):
+    # kd_scale scales the firmware D gain if there is one, and the back-EMF otherwise
+    scene, sim, robot, actuator = make_scene(
+        2, "xl330", json_path=xl330i, kd_fw=kd_fw, vin=5.2
+    )
+    actuator.set_gains(torch.tensor([1]), kd_scale=torch.tensor([[2.0]], device=DEVICE))
+    act = actuator._bam_model.actuator
+    velocities = []
+    original = act.compute_control
+
+    def spy(q_target, q, dq, dt):
+        velocities.append(dq.clone())
+        return original(q_target, q, dq, dt)
+
+    act.compute_control = spy
+    step(scene, sim, robot, torch.full((2, 1), 0.5, device=DEVICE), 1)
+    speed = robot.data.joint_vel.clone()
+    assert torch.all(speed > 0)
+    step(scene, sim, robot, torch.full((2, 1), 0.5, device=DEVICE), 1)
+    if kd_fw is None:
+        assert act.kd == 0.0
+        expected = speed * torch.tensor([[1.0], [2.0]], device=DEVICE)
+    else:
+        assert act.kd.flatten().tolist() == [570.0, 1140.0]
+        expected = speed
+    torch.testing.assert_close(velocities[-1], expected)
+
+
+def test_kd_fw_needs_an_actuator_with_a_d_gain():
+    with pytest.raises(NotImplementedError):
+        make_scene(1, kd_fw=8.0)
 
 
 def test_randomization_ranges():

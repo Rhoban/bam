@@ -252,6 +252,12 @@ combinations: 110, 140 and 170 mm arms (13.7, 15 and 16.4 g), each with 40, 59,
 117 and 159 g end loads, on a 7.5 V supply. By repeating the command for each of
 them, a complete dataset of 240 6s recordings is obtained.
 
+With ``--motor xl330i``, for a servo in current-based position mode (mode 5),
+``all_record`` sweeps four pairs of P and D gains instead. The D gain is written to
+the servo and saved in the log as ``"kd"`` (``--kd`` in ``bam.dynamixel.record``).
+A log without it is simulated with a D gain of 0. Either all the logs of a directory
+should provide it, or none.
+
 The video below shows the four trajectories being played on the XL-330 for a
 single P-gain value:
 

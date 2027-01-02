@@ -438,6 +438,7 @@ def load_config(
     mujoco_data: mujoco.MjData,
     kp: float,
     vin: float,
+    kd: float | None = None,
 ) -> tuple:
     """
     Loads a BAM configuration file and returns the list of controllers and the mapping dicts.
@@ -448,6 +449,8 @@ def load_config(
         mujoco_data (mujoco.MjData): the mujoco data
         kp (float): the proportional gain
         vin (float): the input voltage
+        kd (float): the derivative gain, for the actuators that model one. None
+            keeps the default of each actuator class
 
     Returns:
         list: list of controllers, dofs to model mapping, dofs to id mapping
@@ -464,6 +467,13 @@ def load_config(
             model = load_model_from_dict(value["model"])
             model.actuator.kp = kp
             model.actuator.vin = vin
+            if kd is not None:
+                if not hasattr(model.actuator, "kd"):
+                    raise NotImplementedError(
+                        f"{type(model.actuator).__name__} does not model a "
+                        f"firmware D gain (group {key!r})"
+                    )
+                model.actuator.kd = kd
             # Optional overrides of the firmware constants calibrated in the
             # actuator class (duty cycle per unit of kp * error, and maximum duty)
             if "error_gain" in value:

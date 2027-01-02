@@ -124,6 +124,9 @@ def fake_rustypot(servo):
         def write_position_p_gain(self, id, kp):
             servo.kp = kp
 
+        def write_position_d_gain(self, id, kd):
+            servo.kd = kd
+
         def read_present_position(self, id):
             servo.update()
             return [servo.position]
