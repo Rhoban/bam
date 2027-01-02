@@ -112,14 +112,27 @@ def test_feetech_recorder_requires_vin(tmp_path, monkeypatch, servo):
 IDENTIFICATION_TRAJECTORIES = ["sin_sin", "lift_and_drop", "up_and_down", "sin_time_square"]
 
 
-def record_xl330(monkeypatch, servo, logdir, motor, trajectory, kp=400, mass=0.1):
+def record_xl330(
+    monkeypatch, servo, logdir, motor, trajectory, *args, kp=400, mass=0.1
+):
     monkeypatch.setitem(sys.modules, "rustypot", fake_hardware.fake_rustypot(servo)["rustypot"])
     run_module(
         monkeypatch, "bam.dynamixel.record",
         "--mass", str(mass), "--arm-mass", "0.01", "--length", "0.1", "--vin", "7.5",
         "--logdir", str(logdir), "--trajectory", trajectory, "--motor", motor,
-        "--kp", str(kp), "--port", "/dev/fake",
+        "--kp", str(kp), "--port", "/dev/fake", *args,
     )  # fmt: skip
+
+
+def test_xl330_recorder_d_gain(tmp_path, monkeypatch, servo):
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    record_xl330(monkeypatch, servo, raw, "xl330i", "sin_sin", "--kd", "570")
+    assert servo.kd == 570
+    assert recorded_log(raw)["kd"] == 570
+    # xl330 (position mode) has no D term in its model, so --kd is refused
+    with pytest.raises(SystemExit):
+        record_xl330(monkeypatch, servo, raw, "xl330", "sin_sin", "--kd", "570")
 
 
 @pytest.mark.parametrize("motor", ["xl330", "xl330i"])
@@ -129,8 +142,9 @@ def test_dynamixel_xl330_recorder(tmp_path, monkeypatch, servo, motor, trajector
     raw = tmp_path / "raw"
     raw.mkdir()
     record_xl330(monkeypatch, servo, raw, motor, trajectory)
-    assert servo.port == "/dev/fake" and servo.kp == 400
+    assert servo.port == "/dev/fake" and servo.kp == 400 and servo.kd == 0
     log = recorded_log(raw)
+    assert log.get("kd") == (0 if motor == "xl330i" else None)
     assert (log["vin"], log["arm-mass"], log["motor"]) == (7.5, 0.01, motor)
     if trajectory != "sin_time_square":  # too fast for the fake servo's lag
         check_entries(log, trajectory)
@@ -311,6 +325,12 @@ def test_unitree_j288_calibration(tmp_path, monkeypatch, clock, servo):
             ["--mass", "0.1", "--arm-mass", "0.01", "--length", "0.1", "--motor",
              "xl330", "--logdir", "raw", "--vin", "7.5"],
             ["--arm-mass 0.01", "--motor xl330", "--vin 7.5"],
+        ),
+        (
+            "bam.dynamixel.all_record",
+            ["--mass", "0.1", "--arm-mass", "0.01", "--length", "0.1", "--motor",
+             "xl330i", "--logdir", "raw", "--vin", "5.2"],
+            ["--motor xl330i", "--kp ", "--kd "],
         ),
         (
             "bam.erob.all_record",
