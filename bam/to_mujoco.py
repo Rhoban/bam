@@ -71,7 +71,9 @@ def voltage_controlled_to_mujoco(actuator: VoltageControlledActuator) -> dict:
 def current_controlled_to_mujoco(actuator: CurrentControlledActuator) -> dict:
     """Compute MuJoCo parameters for a current-controlled actuator.
 
-    ``forcerange`` accounts for both the voltage and the current limit.
+    ``forcerange`` accounts for both the voltage and the current limit. The
+    firmware D gain is folded into ``damping``: MuJoCo's damping acts on the joint
+    velocity only, so the part of the D term that follows the goal is lost.
     """
     if actuator.vin == 0 or actuator.kp == 0:
         print(yellow("WARNING: kp or vin are not set"))
@@ -85,7 +87,8 @@ def current_controlled_to_mujoco(actuator: CurrentControlledActuator) -> dict:
         "forcerange": forcerange,
         "armature": actuator.model.armature.value,
         "kp": actuator.error_gain * actuator.kp * kt,
-        "damping": actuator.model.friction_viscous.value,
+        "damping": actuator.velocity_error_gain * actuator.kd * kt
+        + actuator.model.friction_viscous.value,
         "frictionloss": actuator.model.friction_base.value,
     }
 

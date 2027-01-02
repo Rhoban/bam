@@ -49,7 +49,7 @@ from mjlab.sim import MujocoCfg, Simulation, SimulationCfg
 from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
 from mjlab.managers.event_manager import RecomputeLevel, requires_model_fields
 
-from .actuator import DCMotorActuator, TorchBackend
+from .actuator import CurrentControlledActuator, DCMotorActuator, TorchBackend
 from .model import Model, load_model, _resolve_json_path
 from .simulate import fractional_delay_shift
 from .testbench_mujoco import Pendulum
@@ -106,6 +106,8 @@ class BamActuatorCfg(ActuatorCfg):
         (the parameter JSON does not store it).
     :param kp_fw: Firmware P-gain. ``None`` → the default of the actuator class
         (the parameter JSON does not store it).
+    :param kd_fw: Firmware D-gain, for actuators that model one. ``None`` → the
+        default of the actuator class.
     :param profile_acceleration: Acceleration of the firmware profile [rad/s^2], for actuators
         that model one (see :meth:`bam.feetech.actuator.STS3215Actuator.register_acceleration`).
         ``None`` → the profile is not modelled.
@@ -146,6 +148,7 @@ class BamActuatorCfg(ActuatorCfg):
     json_path: str | None = None
     vin: float | None = None
     kp_fw: float | None = None
+    kd_fw: float | None = None
     profile_acceleration: float | None = None
     vin_range: tuple[float, float] | None = None
     vin_drop_resistance_range: tuple[float, float] | None = None
@@ -226,6 +229,13 @@ class BamActuator(Actuator):
             self._bam_model.actuator.vin = cfg.vin
         if cfg.kp_fw is not None:
             self._bam_model.actuator.kp = cfg.kp_fw
+        if cfg.kd_fw is not None:
+            if not hasattr(self._bam_model.actuator, "kd"):
+                raise NotImplementedError(
+                    f"{type(self._bam_model.actuator).__name__} does not model "
+                    f"a firmware D gain"
+                )
+            self._bam_model.actuator.kd = cfg.kd_fw
         if cfg.profile_acceleration is not None:
             if not hasattr(self._bam_model.actuator, "profile_acceleration"):
                 raise NotImplementedError(
@@ -260,6 +270,8 @@ class BamActuator(Actuator):
         self.default_kd_scale: torch.Tensor | None = None
 
         self._base_kp: float = 0.0
+        # Firmware D-gain scaled by kd_scale, 0 when kd_scale scales the back-EMF
+        self._base_kd: float = 0.0
         self._dt: float = 0.0
 
         self._num_envs: int = 0
@@ -391,6 +403,8 @@ class BamActuator(Actuator):
         # Base firmware gain and physics timestep, captured before compute() starts
         # overwriting act.kp / act.vin with per-env tensors each step.
         self._base_kp = float(act.kp)
+        if isinstance(act, CurrentControlledActuator):
+            self._base_kd = float(act.kd)
         self._dt = float(mj_model.opt.timestep)
 
         # vin_tensor: (N, 1) — per-env battery voltage, constant across resets
@@ -471,7 +485,11 @@ class BamActuator(Actuator):
         kp_scale: torch.Tensor | None = None,
         kd_scale: torch.Tensor | None = None,
     ) -> None:
-        """Scale firmware gains for a subset of environments."""
+        """Scale firmware gains for a subset of environments.
+
+        ``kd_scale`` scales the firmware D gain of current-controlled actuators
+        that have one set, and the back-EMF damping otherwise.
+        """
         if kp_scale is not None:
             assert self.kp_scale is not None
             self.kp_scale[env_ids] = kp_scale
@@ -739,7 +757,9 @@ class BamActuator(Actuator):
 
         * ``vin`` (with the optional battery drop) → ``actuator.vin``
         * ``kp * kp_scale`` → ``actuator.kp``
-        * ``kd_scale`` → applied to the back-EMF via a scaled velocity
+        * ``kd * kd_scale`` → ``actuator.kd``, for a current-controlled actuator
+          with a firmware D gain; otherwise ``kd_scale`` is applied to the
+          back-EMF via a scaled velocity
         """
         bam = self._bam_model
         act = bam.actuator
@@ -791,14 +811,20 @@ class BamActuator(Actuator):
         # the vectorized firmware controller with no re-implementation.
         act.vin = vin  # (N, 1)
         act.kp = self._base_kp * self.kp_scale  # (N, 1)
-        # kd_scale scales the electrical (back-EMF) damping only. Both
+        # With a firmware D gain, kd_scale scales that gain. The velocity has to be
+        # the true one: the D term compares it with the speed of the goal.
+        # Otherwise kd_scale scales the electrical (back-EMF) damping only. Both
         # compute_control (current-limiter back-EMF) and compute_torque
         # (motor-torque back-EMF) use the velocity solely in that term, so
         # feeding them a scaled velocity applies kd_scale consistently. The
         # firmware current limit is modelled inside compute_control as a
         # duty-cycle constraint. Unpowered environments (self.torque_enable)
         # get the torque the actuator applies when torque is off.
-        scaled_vel = vel * self.kd_scale
+        if self._base_kd != 0.0:
+            act.kd = self._base_kd * self.kd_scale  # (N, 1)
+            scaled_vel = vel
+        else:
+            scaled_vel = vel * self.kd_scale
         control = act.compute_control(
             cmd.position_target, cmd.pos, scaled_vel, self._dt
         )
@@ -869,7 +895,8 @@ class Simulator:
       computed by :meth:`bam.testbench_mujoco.Pendulum.inertial_params`, followed
       by :meth:`mjlab.sim.Simulation.recompute_constants` to refresh the derived
       mass matrix.
-    * ``kp`` — applied through the actuator's per-env ``kp_scale``.
+    * ``kp`` — applied through the actuator's per-env ``kp_scale``, and ``kd``
+      through ``kd_scale`` for a current-controlled actuator.
     * ``vin`` — written into the actuator's per-env ``vin_tensor``.
 
     :param json_path: Path to a BAM params JSON file (produced by ``bam.fit``).
@@ -1156,6 +1183,16 @@ class Simulator:
         )
         bam_act.kp_scale[:] = kp_scale
         bam_act.default_kp_scale[:] = kp_scale
+        # kd the same way, relative to the largest one (some logs may have none)
+        kds = [float(log.get("kd", 0.0)) for log in logs]
+        if isinstance(bam_act._bam_model.actuator, CurrentControlledActuator):
+            bam_act._base_kd = max(kds)
+            if bam_act._base_kd > 0.0:
+                kd_scale = torch.as_tensor(
+                    [[kd / bam_act._base_kd] for kd in kds], dtype=f32, device=dev
+                )
+                bam_act.kd_scale[:] = kd_scale
+                bam_act.default_kd_scale[:] = kd_scale
         vin = torch.as_tensor(
             [[float(log.get("vin", self._default_vin))] for log in logs],
             dtype=f32,

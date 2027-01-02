@@ -81,6 +81,8 @@ XL330_ENCODER_COUNTS_PER_REV = 4096
 XL330_KP_DIVISOR = 256  # Empirically observed for XL330 (manual mentions 128)
 XL330_PWM_LIMIT = 885  # Default Present PWM limit for XL330
 XL330_CURRENT_LSB_PER_A = 1000  # Goal/Present Current: 1 mA per LSB
+XL330_KD_DIVISOR = 16  # Position D Gain, per count of error and 1 ms firmware tick
+XL330_TICKS_PER_S = 1000  # Firmware control loop: 1 ms
 
 
 class XL330Actuator(VoltageControlledActuator):
@@ -116,6 +118,11 @@ class XL330CurrentActuator(CurrentControlledActuator):
     in mA instead of a PWM command: ``error_gain`` uses the current LSB (1 mA)
     where the voltage mode uses the PWM full scale (885). Measured at stall on an
     XL330-M288-T, within 1% of this value (see issue #14).
+
+    The D term acts on the rate of change of the position error, which the
+    firmware takes over its 1 ms tick: ``velocity_error_gain`` is the resulting
+    current [A] per unit of D gain and rad/s. Measured with the P gain at 0 and a
+    sine goal, within 3% of this value for D gains of 200 to 800.
     """
 
     def __init__(self, testbench_class: Testbench):
@@ -126,6 +133,9 @@ class XL330CurrentActuator(CurrentControlledActuator):
             # Current [A] per unit of firmware P gain and radian of error
             error_gain=(XL330_ENCODER_COUNTS_PER_REV / (2 * np.pi))
             / (XL330_KP_DIVISOR * XL330_CURRENT_LSB_PER_A),
+            # Current [A] per unit of firmware D gain and rad/s of error rate
+            velocity_error_gain=(XL330_ENCODER_COUNTS_PER_REV / (2 * np.pi))
+            / (XL330_KD_DIVISOR * XL330_TICKS_PER_S * XL330_CURRENT_LSB_PER_A),
         )
 
     def initialize(self):
@@ -155,15 +165,13 @@ class XL330CurrentActuator(CurrentControlledActuator):
         delivered torque duty-dependent (``~sqrt(I_bus)`` at stall) rather than
         linear in the command, which is the behaviour observed in the data.
 
-        .. warning::
-
-            UNTESTED. The bus-current hypothesis is inferred from position-mode
-            data (the ``|duty| ~ sqrt(|error|)`` relationship), not yet confirmed
-            by a direct torque measurement, and this model has not been validated
-            by a full identification against held-out xl330i data. The test
-            suite only checks that the numpy and torch backends compute the same
-            values. Treat the resulting parameters and simulations as
-            provisional.
+        Checked against 64 recordings in current-based position mode (another
+        XL330-M288-T at 5.2 V, 8 loads, 2 pairs of P and D gains, see issue #14).
+        With the published ``xl330`` m6 parameters, identified in position mode at
+        7.5 V and not refitted, the rms position error over 6 s rollouts is 4.7 deg,
+        and 1.8 deg without the ``lift_and_drop`` trajectory, whose free fall
+        depends on friction alone. With ``torque = kt * current`` it is 14.3 and
+        15.2 deg. The dynamics of the current loop are not modelled.
         """
         if control is None:
             return 0.0
